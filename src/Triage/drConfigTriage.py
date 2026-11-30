@@ -856,18 +856,13 @@ def check_ligandInfo(config: dict) -> Tuple[dict, bool]:
             continue
         ## check ligandName
         ligandName = ligand.get("ligandName", None)
-        if ligandName is None:
-            ligandInfoDisorders[f"ligand_{ligandIndex}"]["ligandName"] = "each ligand entry must have a ligandName entry as a unique string"
-            ligandInfoOk = False
-            ## set a temporary ligand name for reporting disorders
+        if ligandName is None or not isinstance(ligandName, str):
+            ## use a placeholder name for reporting disorders
             ligandName = f"ligand_{ligandIndex}"
-        else:
-            ligandInfoDisorders[ligandName] = {}
-        if not isinstance(ligandName, str):
-            ligandInfoDisorders[ligandName]["ligandName"] = "each ligand entry must have a ligandName entry as a unique string"
+            ligandInfoDisorders[ligandName] = {"ligandName": "each ligand entry must have a ligandName entry as a unique string"}
             ligandInfoOk = False
         else:
-            ligandInfoDisorders[ligandName]["ligandName"] = None
+            ligandInfoDisorders[ligandName] = {"ligandName": None}
 
         ## check boolean flags
         for argName in ["protons", "frcmod", "mol2"]:
