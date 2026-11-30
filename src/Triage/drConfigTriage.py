@@ -682,7 +682,7 @@ def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
     if collateVitalsReports is not None:
         if not isinstance(collateVitalsReports, bool):
             aftercareInfoDisorders["collateVitalsReports"] = "collateVitalsReports must be a boolean"
-            afterCareInfoOk = False
+            aftercareInfoOk = False
 
     return aftercareInfoDisorders, aftercareInfoOk
 
