@@ -553,7 +553,7 @@ def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
             allStepsOk *= mdOptionsOk
         elif simulationWithDefaults["simulationType"] == "META":
             disorders, metaOptionsOk = check_metadynamics_options(simulationWithDefaults, disorders)
-            allStepsOk *+ metaOptionsOk
+            allStepsOk *= metaOptionsOk
         elif simulationWithDefaults["simulationType"] == "EM":
             disorders, emOptionsOk, simulationWithDefaults = check_em_options(simulationWithDefaults, disorders)
             allStepsOk *= emOptionsOk

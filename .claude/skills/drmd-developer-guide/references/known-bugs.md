@@ -31,7 +31,7 @@ Items 1-10 are summarised in SKILL.md.
 
 ## Config validation (drConfigTriage) and hand-off (drConfigWriter)
 
-13. `check_simulationInfo`: `allStepsOk *+ metaOptionsOk` → META errors are ignored (**tested**). Fix `*=`.
+13. **[Fixed on branch `agent_skills`: `*=`]** `check_simulationInfo`: `allStepsOk *+ metaOptionsOk` → META errors are ignored (**tested**). Fix `*=`.
 14. Case-sensitive `simulationType` in `check_simulationInfo`, `drOperator.run_simulation` (`== "EM"`), `drMethodsWriter.write_per_step_simulation_methods` and `get_simulation_type_text`.
     `NpT` skips duration/timestep/logInterval validation and defaults (**tested**). Fix: upper-case it once in `check_shared_simulation_options`.
 15. `check_restraintInfo` writes into `disorders["restraintInfo"]` before creating it (KeyError, **tested**). The success branch resets the dict for each restraint, wiping earlier errors.
