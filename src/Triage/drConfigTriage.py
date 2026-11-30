@@ -546,7 +546,7 @@ def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
         if stepName is None:
             disorders["stepName"] = "stepName must be specified"
             simulationInfoDisorders[f"Unnamed_step_{str(counter+1)}"] = "stepName must be specified"
-            simulationInfo = False
+            simulationInfoOk = False
             continue
 
 

@@ -47,6 +47,8 @@ Items 1-10 are summarised in SKILL.md.
 21. `drConfigWriter.extract_charge_from_mol2`: `len(data) >= 7` but it reads `data[8]` (IndexError on 8-column atom lines). `make_ligandInfo` calls propka at a hard-coded pH 7.4, not `miscInfo.pH`. *static*.
 22. `drDependencies._uses_ligands` checks the batch `ligandInfo`, but ligands are auto-detected, so obabel/antechamber/parmchk2 are not checked for most ligand runs. *static*.
 
+32. **[Fixed on branch `agent_skills`]** `check_simulationInfo`: a step without `stepName` set the local `simulationInfo = False` instead of `simulationInfoOk`, so validation passed and the run later failed with KeyError.
+
 ## Prep (drPrep, drPdbTriage, drFixer)
 
 23. `make_amber_params`: `tleap -f X > TLEAP.out` is run without a shell (via `run_with_log`'s `split()`). *static; effect on TLEAP.out unverified*.
