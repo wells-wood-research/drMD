@@ -34,7 +34,7 @@ Items 1-10 are summarised in SKILL.md.
 13. **[Fixed on branch `agent_skills`: `*=`]** `check_simulationInfo`: `allStepsOk *+ metaOptionsOk` → META errors are ignored (**tested**). Fix `*=`.
 14. **[Fixed on branch `agent_skills`: simulationType is upper-cased once in `check_simulationInfo`]** Case-sensitive `simulationType` in `check_simulationInfo`, `drOperator.run_simulation` (`== "EM"`), `drMethodsWriter.write_per_step_simulation_methods` and `get_simulation_type_text`.
     `NpT` skips duration/timestep/logInterval validation and defaults (**tested**). Fix: upper-case it once in `check_shared_simulation_options`.
-15. `check_restraintInfo` writes into `disorders["restraintInfo"]` before creating it (KeyError, **tested**). The success branch resets the dict for each restraint, wiping earlier errors.
+15. **[Fixed on branch `agent_skills`: the dict is created before the loop and valid restraints no longer wipe earlier errors]** `check_restraintInfo` writes into `disorders["restraintInfo"]` before creating it (KeyError, **tested**). The success branch resets the dict for each restraint, wiping earlier errors.
 16. `check_ligandInfo`: a ligand without `ligandName` → KeyError (**tested**). The batch `ligandInfo` is validated but never used: `drConfigWriter.make_ligandInfo` auto-detects ligands (the code that used it is commented out).
 17. `check_aftercareInfo`: `afterCareInfoOk = False` typo → `collateVitalsReports: "yes"` accepted (**tested**). `check_endPointInfo` returns a bare string for a non-dict (tuple-unpack error).
     `check_clusterInfo` rejects `nClusters: -1` although `drClusterizer.kmeans_clusters_to_pdb` uses -1 for silhouette selection.

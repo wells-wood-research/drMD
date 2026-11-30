@@ -604,7 +604,7 @@ def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, boo
         return disorders, False
     
     ## check each entry in restraintInfo
-
+    disorders["restraintInfo"] = {}
     for restraintIndex, info in enumerate(restraintInfo):
         if not isinstance(info, dict):
             disorders["restraintInfo"][f"restraint_{restraintIndex}"] = "each entry in restraintInfo must be a dictionary (see README for syntax!)"
@@ -646,8 +646,7 @@ def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, boo
                 if len(restraintParamProblems) > 0:
                     disorders["restraintInfo"][f"restraint_{restraintIndex}"] = restraintParamProblems
                     restraintInfofOk = False
-                else:
-                    disorders["restraintInfo"] = {}
+                elif f"restraint_{restraintIndex}" not in disorders["restraintInfo"]:
                     disorders["restraintInfo"][f"restraint_{restraintIndex}"] = None
 
     return disorders, restraintInfofOk
