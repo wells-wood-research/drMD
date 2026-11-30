@@ -31,7 +31,7 @@ Run them from the drMD repo root, either as a command (`uv run python .claude/sk
 | Key | Type / allowed | Default | Notes (code) |
 |---|---|---|---|
 | `pathInfo.inputDir` | existing dir | cwd **only if pathInfo is omitted** | `validate_path`; every `.pdb` is a run. Parameter files (`<RES>.mol2/.frcmod/.lib`) also live here. |
-| `pathInfo.outputDir` | path | `<cwd>/outputs` only if pathInfo omitted | Not checked, created. Omitting it inside a pathInfo block is **fatal** (bug 1). |
+| `pathInfo.outputDir` | path | `<cwd>/outputs` only if pathInfo omitted | Not checked, created. Omitting it uses the default (fatal on main @ 1bcde0c, bug 1). |
 | `hardwareInfo.platform` | CUDA / OpenCL / CPU, any case | CPU | Canonicalised in `check_hardwareInfo`. |
 | `hardwareInfo.parallelCPU` | int ≥ 1 | 1 | Number of PDBs run concurrently (`run_parallel`). |
 | `hardwareInfo.subprocessCpus` | int ≥ 1 | 1 | Sets `OMP_NUM_THREADS`/`OPENMM_CPU_THREADS` (`drMD.manage_cpu_usage_for_subprocesses`). `parallelCPU*subprocessCpus > mp.cpu_count()` is fatal on the machine that runs drMD. |
@@ -72,8 +72,8 @@ Ensembles: EM → `drSim.run_energy_minimisation`. NVT/NPT → `drSim.run_molecu
 META → `drMeta.run_metadynamics`, which always adds the barostat.
 
 **Time strings** (`check_time_input`, `drSim.process_sim_data`) are `"<number> <unit>"` with exactly one space.
-The unit is fs, ps or ns. Triage also accepts `ms`, but the run then raises KeyError. The duration number is
-parsed with `int()`, so write `1500 ps`, not `1.5 ns`. `nSteps = int(duration/timestep)`. The vitals, progress,
+The unit is fs, ps, ns or ms and the number may be fractional (`1.5 ns`); `nSteps = round(duration/timestep)`.
+On main @ 1bcde0c `ms` and fractional durations crash `process_sim_data` (bug 6): write `1500 ps` there. The vitals, progress,
 DCD and checkpoint reporters all fire every `round(logInterval/timestep)` steps. logInterval therefore sets the
 frame count, the trajectory size and how much work a crash can lose.
 
@@ -134,32 +134,34 @@ without HMR can sit between HMR steps. Never set it on EM (KeyError on `sim["tim
 
 ## Known bugs/pitfalls in config handling (main @ 1bcde0c)
 
-Patching the user's drMD checkout changes their code, so propose these fixes and apply them only when asked.
-The lint flags each one.
+Items marked **Fixed** are fixed on the `agent_skills` branch (and in drMD versions that include it); they still apply to main @ 1bcde0c and older checkouts.
 
-1. `check_pathInfo`: a `pathInfo` block without `outputDir` (or `inputDir`) sets `pathInfoOk = False`, but
+Patching the user's drMD checkout changes their code, so propose these fixes and apply them only when asked.
+The lint flags each one; when `validate_drmd_config` is given `drmdSrc`, findings for bugs fixed in that checkout are downgraded to INFO (`detect_drmd_fixes`).
+
+1. **Partly fixed (a missing outputDir now uses the default; a missing inputDir is still fatal, by design).** `check_pathInfo`: a `pathInfo` block without `outputDir` (or `inputDir`) sets `pathInfoOk = False`, but
    the message reads "Automatic Default Used!", so the splash shows orange and drMD still exits. Worked
    Example 4's own config fails this way. Fix: delete `pathInfoOk = False` in both default branches.
-2. `check_simulationInfo` validates `simulationType.upper()` but branches on exact `"NVT"/"NPT"/"EM"`.
+2. **Fixed.** `check_simulationInfo` validates `simulationType.upper()` but branches on exact `"NVT"/"NPT"/"EM"`.
    `NpT`/`npt`/`em` skip the duration/timestep/logInterval/maxIterations checks and defaults, so missing keys
    become KeyErrors in `drSim.process_sim_data`. An `em` step also gets wrapped in firstAid
    (`run_simulation` compares `== "EM"`). WE1/2/5/6/7 use `NpT` and only work because they spell out every
    key. Fix: `simulation["simulationType"] = simulationType.upper()` in `check_shared_simulation_options`.
-3. `check_simulationInfo`: `allStepsOk *+ metaOptionsOk` (typo for `*=`) makes every META error non-fatal.
+3. **Partly fixed (META errors are now fatal; META still gets no timestep/logInterval defaults).** `check_simulationInfo`: `allStepsOk *+ metaOptionsOk` (typo for `*=`) makes every META error non-fatal.
    META steps also get no timestep/logInterval defaults.
-4. `check_restraintInfo` writes `disorders["restraintInfo"][...]` before creating that dict. An invalid
+4. **Fixed.** `check_restraintInfo` writes `disorders["restraintInfo"][...]` before creating that dict. An invalid
    restraint gives `KeyError: 'restraintInfo'` unless an earlier restraint in the same step was valid. Fix:
    `disorders.setdefault("restraintInfo", {})` at the top.
-5. `check_ligandInfo`: an entry without `ligandName` gives `KeyError: 'ligand_0'`. Fix: create
+5. **Fixed.** `check_ligandInfo`: an entry without `ligandName` gives `KeyError: 'ligand_0'`. Fix: create
    `ligandInfoDisorders[ligandName] = {}` in that branch too.
-6. Time strings: triage accepts `ms` and fractional durations. `process_sim_data` has no `ms` and uses
+6. **Fixed.** Time strings: triage accepts `ms` and fractional durations. `process_sim_data` has no `ms` and uses
    `int()` for the duration. Fix: add `"ms"` to `timescale` and use `float(durationData[0])`.
 7. `check_shared_simulation_options`: a float temperature is fatal, but the following `if/else` overwrites
    the message with None (shown green); `temperature: 0` is treated as missing (truthiness); a non-list
    `temperatureRange` crashes on `len()`. Fix: `elif temperature < 0` and `is None` tests.
-8. `check_miscInfo` files a bad `skipPdbTriage` under the `boxGeometry` key. `check_aftercareInfo` sets
+8. **Partly fixed (the aftercareInfoOk typo; the skipPdbTriage message key is not).** `check_miscInfo` files a bad `skipPdbTriage` under the `boxGeometry` key. `check_aftercareInfo` sets
    `afterCareInfoOk` (typo), so a non-bool `collateVitalsReports` is not fatal.
-9. `check_selection` rejects list `RES_ID`/`RES_NAME`, which `drSelector.get_atom_indexes` supports. It
+9. **Partly fixed (`all` now works as a wildcard; lists are still rejected).** `check_selection` rejects list `RES_ID`/`RES_NAME`, which `drSelector.get_atom_indexes` supports. It
    accepts `RES_NAME: all`, but drSelector only treats `"_"` as the wildcard, so `all` matches nothing.
 10. EM with `heavyProtons: True` (KeyError `timestep`) or with `temperatureRange` (KeyError `temperature` in
    `run_energy_minimisation`). META with `temperatureRange` (KeyError).

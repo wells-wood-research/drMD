@@ -27,11 +27,11 @@ Run them from the drMD repo root, either as a command (`uv run python .claude/sk
 | Barostat | `drSim.make_barostat` | MonteCarloBarostat at 1 bar, or MonteCarloMembraneBarostat when `membraneInfo` is set (see drmd-membrane). |
 | Integrator | `run_metadynamics` | LangevinMiddleIntegrator(`temperature`, 1/ps, `timestep`) on the `hardwareInfo` platform. |
 | CVs | `gen_*_bias_variable` | See the next table. Atoms come from `drSelector.get_atom_indexes(bias["selection"], refPdb)`. |
-| Bias | `metadynamics.Metadynamics(...)` | `temperature`, `biasFactor`, `height` (bare number = kJ/mol) from config. **`frequency=50` and `saveFrequency=50` are hard-coded; the config `frequency` is ignored** (bug 3). `biasDir` = the step directory. |
+| Bias | `metadynamics.Metadynamics(...)` | `temperature`, `biasFactor`, `height` (bare number = kJ/mol) from config. `frequency` and `saveFrequency` come from `metaDynamicsInfo.frequency` (default 50; hard-coded to 50 on main @ 1bcde0c, bug 3). `biasDir` = the step directory. |
 | Run | `meta.step(simulation, sim["nSteps"])` | Reporters from `drSim.init_reporters` (vitals/progress CSV, DCD, checkpoint.chk every `logInterval`). |
 | Free energy | end of `run_metadynamics` | `np.savetxt(freeEnergy.csv, meta.getFreeEnergy(), delimiter=",", header="Bias Variable Free Energy")`, written *after* `<stepName>.xml`. |
 | Tidy | `drCheckup.check_up_handler` → `tidy_up` | Moves every `.csv`/`.png` into `<step>/00_reporters_and_plots/`, including freeEnergy.csv. |
-| Retries | `@drFirstAid.firstAid_handler()` on `run_metadynamics`, plus a second wrap in `drOperator.run_simulation` | Any `ValueError`/`OpenMMException` (including config mistakes OpenMM reports as ValueError) triggers first aid (EM + NPT in `<step>/firstAid/`) and a rerun. See bugs 2 and 5. |
+| Retries | `drOperator.run_simulation` wraps the step in `drFirstAid.firstAid_handler()` when `firstAidMaxRetries > 0` (on main @ 1bcde0c drMeta also carried its own decorator, bug 2) | Any `ValueError`/`OpenMMException` (including config mistakes OpenMM reports as ValueError) triggers first aid (EM + NPT in `<step>/firstAid/`) and a rerun. See bugs 2 and 5. |
 
 ### CV types (`drMeta.gen_*_bias_variable`)
 
@@ -44,7 +44,7 @@ Run them from the drMD repo root, either as a command (`uv run python .claude/sk
 
 Further rules that follow from the code:
 - **Atom order = order of `customSelection` entries** (`get_atom_indexes` appends each entry's matches in list order). For a torsion, list the four atoms in dihedral order. Extra matched atoms are silently ignored; too few give `IndexError`.
-- Each entry should match exactly one atom of the **prepared** PDB (`refPdb` = the solvated PDB from `drPrep.prep_protocol`), not just your input PDB. RES_ID/CHAIN_ID come from drFixer's renumbering. `"_"` is the wildcard; `"all"` is not.
+- Each entry should match exactly one atom of the **prepared** PDB (`refPdb` = the solvated PDB from `drPrep.prep_protocol`), not just your input PDB. RES_ID/CHAIN_ID come from drFixer's renumbering. `"_"` is the wildcard (`"all"` also works once the selector fix is in; not on main @ 1bcde0c).
 - OpenMM refuses **mixed periodic and non-periodic** CVs (`ValueError`). So torsion cannot be combined with distance/angle/rmsd.
 - OpenMM allows up to 3 CVs, but drMD can write only 1-2 (3 → `np.savetxt` `ValueError` after the XML is written, bug 4). **Use 1 or 2 biases.**
 - `biasFactor` must be > 1 (OpenMM `ValueError`). The validator lets 0 < biasFactor ≤ 1 through.
@@ -67,7 +67,7 @@ On restarts, a META step starts from the previous step's `<stepName>.xml` like a
     metaDynamicsInfo:
       height: 0.8                 # kJ/mol
       biasFactor: 10              # must be > 1
-      frequency: 500              # ignored by the simulation (50 is used); read only by the methods writer
+      frequency: 500              # steps between Gaussian depositions (ignored on main @ 1bcde0c, which always uses 50)
       biases:
         - biasVar: distance
           minValue: 2.7           # Angstrom
@@ -116,10 +116,12 @@ Do not use the example's `plot_FEL.py` (bug 6).
 - **Ex6** `ExampleInputs/Worked_Example_6_Metadynamics_of_Chignolin`: 10 ns META with two **distance** CVs (ASP3 O - GLY7 N; ASP3 N - THR8 O), 2.7-10 Å, biasWidth 0.5 → 73×73 grid. Each selection entry matches exactly one atom in `Chignolin.pdb`.
 
 ## Known bugs / pitfalls (main @ 1bcde0c)
+
+Items marked **Fixed** are fixed on the `agent_skills` branch (and in drMD versions that include it); they still apply to main @ 1bcde0c and older checkouts.
 Propose these fixes; do not patch the user's checkout unless asked.
-1. `drConfigTriage.check_simulationInfo` line 556: `allStepsOk *+ metaOptionsOk` is a no-op expression, so META validation errors never fail triage and surface later as runtime KeyErrors. Fix: `allStepsOk *= metaOptionsOk`. The META branch also compares case-sensitively; use `simulationWithDefaults["simulationType"].upper() == "META"`.
-2. `drFirstAid.firstAid_handler` (the second definition, line 105, which wins) decorates `run_metadynamics`. With `firstAidMaxRetries: 0` its loop never runs and it executes `raise "Unknown Error"` (TypeError), **so a META step never runs with first aid disabled**. Fix: `if maxRetries == 0: return simulationFunction(*args, **kwargs)`, and remove the decorator from `run_metadynamics` (drOperator already wraps it). With retries > 0 the two wraps nest, so the worst case is about maxRetries² attempts (static reading).
-3. `drMeta.run_metadynamics` hard-codes `frequency=50, saveFrequency=50`, so the config `frequency` (500 in both examples) is ignored, and the methods text reports the config value. It also writes the full bias grid every 50 steps: about 40 GB of writes for Ex5 (315², 2.5 M steps) and 4.3 GB for Ex6. Fix: `frequency=metaDynamicsInfo.get("frequency", 500)`, `saveFrequency=` the same value or a multiple of it.
+1. **Fixed.** `drConfigTriage.check_simulationInfo` line 556: `allStepsOk *+ metaOptionsOk` is a no-op expression, so META validation errors never fail triage and surface later as runtime KeyErrors. Fix: `allStepsOk *= metaOptionsOk`. The META branch also compares case-sensitively; use `simulationWithDefaults["simulationType"].upper() == "META"`.
+2. **Fixed.** `drFirstAid.firstAid_handler` (the second definition, line 105, which wins) decorates `run_metadynamics`. With `firstAidMaxRetries: 0` its loop never runs and it executes `raise "Unknown Error"` (TypeError), **so a META step never runs with first aid disabled**. Fix: `if maxRetries == 0: return simulationFunction(*args, **kwargs)`, and remove the decorator from `run_metadynamics` (drOperator already wraps it). With retries > 0 the two wraps nest, so the worst case is about maxRetries² attempts (static reading).
+3. **Partly fixed (frequency is honoured, default 50; choose 500 or more to limit bias-file writes).** `drMeta.run_metadynamics` hard-codes `frequency=50, saveFrequency=50`, so the config `frequency` (500 in both examples) is ignored, and the methods text reports the config value. It also writes the full bias grid every 50 steps: about 40 GB of writes for Ex5 (315², 2.5 M steps) and 4.3 GB for Ex6. Fix: `frequency=metaDynamicsInfo.get("frequency", 500)`, `saveFrequency=` the same value or a multiple of it.
 4. `run_metadynamics` writes `<stepName>.xml` before `np.savetxt`. With 3 biases `savetxt` raises `ValueError` (3-D array), which first aid retries; a later drMD run then skips the step because the XML exists and no freeEnergy.csv is ever written. Fix: reject >2 biases in `check_metadynamics_options`, or `np.save` the N-D array, and write the XML last.
 5. Validator gaps that reach OpenMM as `ValueError` and therefore trigger pointless first-aid cycles: biasFactor ≤ 1, mixed torsion + non-torsion CVs, minValue ≥ maxValue. Add checks for these to `check_metadynamics_options`. In the same function, a non-dict bias crashes at `bias.get` (AttributeError).
 6. `Worked_Example_6/plot_FEL.py` reads with `pd.read_csv(..., skiprows=1)`, which turns the first data row into column names (a 73×73 grid becomes 72×73). It labels ticks with `ax.get_xticks()`, i.e. heatmap cell positions 0.5 ... 72.5, not Å. The shipped `freeEnergy.png` shows exactly this. Use `load_free_energy_grid`.

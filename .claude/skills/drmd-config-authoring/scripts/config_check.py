@@ -52,6 +52,56 @@ def parse_drmd_time(value, field="duration"):
     return res
 
 
+FIX_SIGNATURES = [
+    ("Triage/drConfigTriage.py", "allStepsOk *= metaOptionsOk", "meta_star"),
+    ("Triage/drConfigTriage.py", 'simulationWithDefaults["simulationType"] = simulationWithDefaults["simulationType"].upper()', "case"),
+    ("Triage/drConfigTriage.py", "use a placeholder name for reporting disorders", "ligandName"),
+    ("Triage/drConfigTriage.py", "outputDir is created automatically", "outputDir"),
+    ("Surgery/drSim.py", '"ms":unit.milliseconds', "ms"),
+    ("Surgery/drSim.py", "float(durationData[0])", "float_duration"),
+    ("UtilitiesCloset/drSelector.py", 'in ["_", "all"]', "all_wildcard"),
+]
+
+
+def detect_drmd_fixes(drmdSrc):
+    """Which known-bug fixes are present in this drMD checkout (by reading its source).
+    Returns a set of ids; empty for drMD main @ 1bcde0c and older."""
+    srcDir = os.path.abspath(drmdSrc)
+    if os.path.isdir(os.path.join(srcDir, "src")):
+        srcDir = os.path.join(srcDir, "src")
+    found = set()
+    for rel, signature, fixId in FIX_SIGNATURES:
+        path = os.path.join(srcDir, rel)
+        if os.path.isfile(path) and signature in open(path, encoding="utf-8", errors="replace").read():
+            found.add(fixId)
+    if os.path.isfile(os.path.join(srcDir, "Triage/drConfigTriage.py")) and "afterCareInfoOk" not in open(
+            os.path.join(srcDir, "Triage/drConfigTriage.py"), encoding="utf-8", errors="replace").read():
+        found.add("aftercare")
+    return found
+
+
+# lint message fragment -> fix id (optionally restricted to one location)
+LINT_FIX_MAP = [
+    ("'ms' passes triage", "ms", None),
+    ("does int(", "float_duration", None),
+    ("marks it FATAL", "outputDir", "pathInfo.outputDir"),
+    ("is not upper case", "case", None),
+    ("typo '*+'", "meta_star", None),
+    ("raises KeyError instead of reporting", "ligandName", None),
+    ("typo afterCareInfoOk", "aftercare", None),
+    ("only treats '_' as a wildcard", "all_wildcard", None),
+]
+
+
+def apply_fix_awareness(lint, fixes):
+    """Downgrade lint findings for bugs that are fixed in the checkout being validated to INFO."""
+    out = []
+    for lvl, where, msg in lint:
+        hit = [fid for frag, fid, loc in LINT_FIX_MAP if frag in msg and fid in fixes and (loc is None or loc == where)]
+        out.append(("INFO", where, "(fixed in this drMD checkout) " + msg) if hit else (lvl, where, msg))
+    return out
+
+
 def run_drmd_triage(config, drmdSrc, cpuCount=0):
     """Run drMD's own check_* functions in validate_config order on a copy of config.
     Each section is guarded so a crash inside drMD's checker is reported instead of aborting.
@@ -271,6 +321,8 @@ def validate_drmd_config(config, drmdSrc="", cpuCount=0, checkPaths=True):
             config = yaml.safe_load(fh)
     res = {"sections": None, "lint": lint_drmd_config(config), "effectiveConfig": None}
     if drmdSrc:
+        res["fixesPresent"] = sorted(detect_drmd_fixes(drmdSrc))
+        res["lint"] = apply_fix_awareness(res["lint"], set(res["fixesPresent"]))
         res["effectiveConfig"], res["sections"] = run_drmd_triage(config, drmdSrc, cpuCount)
         pi = res["sections"]["pathInfo"]
         if not checkPaths and not pi["ok"] and pi["disorders"] and all(

@@ -122,6 +122,8 @@ To rerun from scratch, delete `outputs/` (finished steps and prep are skipped on
 
 ## Known bugs / pitfalls on the install path (main @ 1bcde0c)
 
+Items marked **Fixed** are fixed on the `agent_skills` branch (and in drMD versions that include it); they still apply to main @ 1bcde0c and older checkouts.
+
 Patching the user's drMD checkout changes their code, so propose these fixes and apply them only when asked.
 
 1. **Native Windows cannot run drMD.** `drSplash.print_drMD_logo` calls `subprocess.run(["clear"])`, which raises FileNotFoundError on Windows. ambertools is also not on conda-forge for Windows (unverified), and `_bin_dir` assumes `Library/bin`. Use WSL2. Fix: `os.system("cls" if os.name == "nt" else "clear")`, or drop the clear.
@@ -132,7 +134,7 @@ Patching the user's drMD checkout changes their code, so propose these fixes and
 6. **OpenCL is never pre-checked.** `_uses_cuda` only covers CUDA. `drOperator.choose_platform` raises after prep has finished, and the exception is swallowed into the "botched" list (exit 0). Fix: generalise the `cuda` feature check to the requested platform.
 7. **pdbTriage never caches.** `drMD.main` skips triage if `00_drMD_logs/pdb_triage.log` exists, but `drPdbTriage.pdb_triage` writes `01_pdbTriage.log` (confirmed by running it). Triage therefore reruns every time. This is harmless but slow for big batches. Fix: use one name.
 8. If a tleap call raises before `leap.log` exists, `print_prep_failed` itself raises FileNotFoundError on `open(debugFileToCheck)`. The original error is lost, and the run is logged as botched instead of exiting.
-9. `drMD.run_parallel`: if `BrokenProcessPool` is raised, `botchedSimulations` is unbound, so the next line raises UnboundLocalError (often an OOM symptom with a large `parallelCPU`).
+9. **Fixed.** `drMD.run_parallel`: if `BrokenProcessPool` is raised, `botchedSimulations` is unbound, so the next line raises UnboundLocalError (often an OOM symptom with a large `parallelCPU`).
 
 ## Verification status
 

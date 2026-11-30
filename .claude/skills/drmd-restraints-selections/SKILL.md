@@ -43,8 +43,8 @@ Run them from the drMD repo root, either as a command (`uv run python .claude/sk
 | `custom` | union of `customSelection` entries, concatenated in list order (no de-duplication) |
 
 Custom entry: `{CHAIN_ID: A, RES_NAME: SER, RES_ID: 160, ATOM_NAME: OG}`. All four keys are required.
-`_` is the wildcard. **`all` is not a wildcard**: `check_selection` accepts `RES_NAME: all`, but drSelector
-then looks for a residue literally named "all" and matches nothing. The README allows lists for every
+`_` is the wildcard, and `all` works the same once the selector fix is in. On main @ 1bcde0c `check_selection` accepts
+`RES_NAME: all`, but drSelector looks for a residue literally named "all" and matches nothing, so use `_` there. The README allows lists for every
 field, and drSelector supports them, but `check_selection` only accepts a list for CHAIN_ID. For RES_NAME
 (≤3 chars), RES_ID (int) and ATOM_NAME (≤4 chars), give one value and write one entry per value.
 Do not set all four fields to `_` (bug 4). Use `keyword: all` instead.
@@ -121,11 +121,13 @@ system would no longer match (unverified).
 
 ## Known bugs and pitfalls (main @ 1bcde0c)
 
+Items marked **Fixed** are fixed on the `agent_skills` branch (and in drMD versions that include it); they still apply to main @ 1bcde0c and older checkouts.
+
 Propose these fixes and apply them only when asked: patching changes the user's drMD checkout.
 
-1. `drConfigTriage.check_restraintInfo` writes `disorders["restraintInfo"][f"restraint_{i}"]` before that dict exists; only a *passing* entry creates it (and resets it, which erases earlier messages). An invalid first entry therefore crashes with `KeyError: 'restraintInfo'` instead of printing the config-error screen. Fix: `disorders.setdefault("restraintInfo", {})` at the top, and delete the reset at line 647.
+1. **Fixed.** `drConfigTriage.check_restraintInfo` writes `disorders["restraintInfo"][f"restraint_{i}"]` before that dict exists; only a *passing* entry creates it (and resets it, which erases earlier messages). An invalid first entry therefore crashes with `KeyError: 'restraintInfo'` instead of printing the config-error screen. Fix: `disorders.setdefault("restraintInfo", {})` at the top, and delete the reset at line 647.
 2. `check_restraint_parameters` compares r0/theta0/phi0 numerically even after the `isinstance` test fails, so a quoted number (`r0: "3"`) raises `TypeError`. A missing `restraintType` on a non-first entry reaches `None.upper()` (`AttributeError`). Fix: use `elif` after the type test, and skip the parameter check when the type is invalid.
-3. `check_selection` rejects lists for RES_NAME, RES_ID and ATOM_NAME (README and drSelector support them), accepts `RES_NAME: all` (drSelector treats it literally), and crashes (`AttributeError`) if a customSelection item is not a dict. Fix: allow `list` of the scalar type, and treat `all` like `_` or reject it.
+3. **Partly fixed (`all` now works as a wildcard; lists and non-dict entries are not).** `check_selection` rejects lists for RES_NAME, RES_ID and ATOM_NAME (README and drSelector support them), accepts `RES_NAME: all` (drSelector treats it literally), and crashes (`AttributeError`) if a customSelection item is not a dict. Fix: allow `list` of the scalar type, and treat `all` like `_` or reject it.
 4. `drSelector.get_atom_indexes`: a custom entry with all four fields `_` gives `np.logical_and.reduce([])` = `True`, and `pdbDf[True]` raises `KeyError`. Fix: `if not selectionConditions: atomIndexes += pdbDf.index.tolist(); continue`.
 5. `get_atom_indexes` does not de-duplicate, so overlapping entries add the same particle twice to a position restraint (doubling its k), and the same atom listed twice passes the "exactly two" check of a distance restraint. Fix: `return list(dict.fromkeys(atomIndexes))`.
 6. `create_position_restraint` silently adds a force with zero particles when the selection is empty. Fix: raise when `restraintAtomIndexes` is empty.

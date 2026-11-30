@@ -57,10 +57,23 @@ def is_hydrogen_name(atomName):
     return n.upper().startswith("H")
 
 
-def check_ncaa_inputs(inputDir, ncaaNames, config=None):
+def drmd_ncaa_fixes(drmdSrc=None):
+    """Which ncAA-path bug fixes are present in the drMD checkout (default: the repo this script lives in)."""
+    if drmdSrc is None:
+        drmdSrc = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "src"))
+    def has(rel, text):
+        path = os.path.join(drmdSrc, rel)
+        return os.path.isfile(path) and text in open(path, encoding="utf-8", errors="replace").read()
+    return {"triage": has("Triage/drPdbTriage.py", "return p.exists(frcmod) and p.exists(mol2) and p.exists(lib)"),
+            "fixer": has("UtilitiesCloset/drFixer.py", "if len(ncaaRefDfs) == 0:"),
+            "found_src": os.path.isdir(drmdSrc)}
+
+
+def check_ncaa_inputs(inputDir, ncaaNames, config=None, drmdSrc=None):
     """Preflight for drMD ncAA runs. Returns {'errors': [...], 'warnings': [...], 'info': [...]}.
     inputDir: drMD pathInfo.inputDir; ncaaNames: miscInfo.nonCanonicalResidueNames; config: optional batch config dict."""
     errors, warnings, info = [], [], []
+    fixes = drmd_ncaa_fixes(drmdSrc)
     libs = {}
     for name in ncaaNames:
         if name in CANONICAL_RESNAMES:
@@ -131,7 +144,9 @@ def check_ncaa_inputs(inputDir, ncaaNames, config=None):
             if name not in found:
                 info.append(f"{pdb}: listed ncAA {name} not present (harmless)")
     present = [n for n in allHaveCA]
-    if present and all(allHaveCA[n] for n in present):
+    if present and all(allHaveCA[n] for n in present) and fixes["fixer"]:
+        info.append(f"every ncAA present ({present}) has a CA atom: fine (the drFixer empty-concat bug is fixed in this checkout)")
+    elif present and all(allHaveCA[n] for n in present):
         errors.append(f"every ncAA present ({present}) has a CA atom -> drFixer._account_for_no_CA_ncaas calls pd.concat([]) "
                       "and prep crashes with 'No objects to concatenate' (bug on main @1bcde0c; WE7/AIB). "
                       "Patch drFixer (return an empty DataFrame when the list is empty) before running")
@@ -140,7 +155,7 @@ def check_ncaa_inputs(inputDir, ncaaNames, config=None):
         misc = config.get("miscInfo", {}) or {}
         if sorted(misc.get("nonCanonicalResidueNames", []) or []) != sorted(ncaaNames):
             errors.append("config miscInfo.nonCanonicalResidueNames does not match the ncAA list checked")
-        if not misc.get("skipPdbTriage", False):
+        if not misc.get("skipPdbTriage", False) and not fixes["triage"]:
             warnings.append("skipPdbTriage is False: drPdbTriage.look_for_ncaa_params never returns True (bug), so any ncAA with "
                             "N/CA/C/O is reported as missing parameters and drMD stops. Set skipPdbTriage: True and rely on this check")
         kws = []

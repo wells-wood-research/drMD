@@ -65,7 +65,7 @@ false positives) and read every WARN.
 
 **False positives that need `skipPdbTriage: True`** (after you have checked the structure some other way):
 capped peptides (ACE has one non-backbone heavy atom, CH3, but the table expects 3; NME has 0 vs 2; WE5 sets
-`skipPdbTriage: True` for this reason), any ncAA (checks 01, 06, 08), and missing ELEMENT columns on ncAAs
+`skipPdbTriage: True` for this reason), any ncAA (checks 01 and 06; on main @ 1bcde0c also check 08), and missing ELEMENT columns on ncAAs
 (check 07).
 
 ### 3. Clean the structure
@@ -141,9 +141,11 @@ Other keys: **drmd-config-authoring**. Restraint/selection keywords (`protein`, 
 
 ## Known bugs / pitfalls (main @ 1bcde0c)
 
+Items marked **Fixed** are fixed on the `agent_skills` branch (and in drMD versions that include it); they still apply to main @ 1bcde0c and older checkouts.
+
 Propose these fixes; do not patch the user's checkout unless asked.
 
-1. `drPdbTriage.look_for_ncaa_params` never returns (`True`/`False` are bare statements). Fix: `return p.exists(frcmod) and p.exists(mol2) and p.exists(lib)`. Details in drmd-noncanonical-amino-acids.
+1. **Fixed.** `drPdbTriage.look_for_ncaa_params` never returns (`True`/`False` are bare statements). Fix: `return p.exists(frcmod) and p.exists(mol2) and p.exists(lib)`. Details in drmd-noncanonical-amino-acids.
 2. `drMD.main` skips triage if `00_drMD_logs/pdb_triage.log` exists, but `pdb_triage` writes `01_pdbTriage.log`, so triage reruns every time. Harmless because triage is idempotent. Fix: use one filename.
 3. `check_for_ions_with_incorrect_names` `break`s after the first single-atom residue of each chain, so later mis-named ions pass. Fix: replace the trailing `break` with `continue`.
 4. `check_for_missing_sidechains` flags correct ACE/NME caps: the table expects ACE 3 / NME 2, but after the backbone filter ACE keeps only `CH3` (1) and NME keeps 0 (`N`, `C`) or 1 (`CH3`). Fix: skip `ACE`/`NME`/`NHE` in this check.
@@ -151,11 +153,11 @@ Propose these fixes; do not patch the user's checkout unless asked.
 6. `check_for_missing_chain_ids` cannot fire because `pdbUtils.pdb2df` maps blank chains to `A`. Fix: read the raw column, or remove the check.
 7. `make_ligandInfo` does not exclude waters, so HOH becomes a ligand. Fix: add `~pdbDf["RES_NAME"].isin(drListInitiator.get_solvent_residue_names())`, or strip waters in `split_input_pdb`.
 8. Batch `ligandInfo` is validated and then ignored (commented-out block in `make_ligandInfo`). Ligand charge uses `pH=7.4` hard-coded instead of `miscInfo.pH`. Fix: honour user entries per matching residue name, and pass `batchConfig["miscInfo"]["pH"]`.
-9. `drConfigWriter.extract_charge_from_mol2` tests `len(data) >= 7` and then reads `data[8]`, so a mol2 without a charge column raises IndexError. `make_per_protein_config` runs outside the per-run `try` in `run_serial`/`per_core_worker`, so this (or a propka failure in `find_ligand_charge`) aborts the **whole batch**. Fix: `len(data) >= 9`, and move config writing inside the `try`.
+9. **Partly fixed (the index check; config writing still runs outside the per-run try).** `drConfigWriter.extract_charge_from_mol2` tests `len(data) >= 7` and then reads `data[8]`, so a mol2 without a charge column raises IndexError. `make_per_protein_config` runs outside the per-run `try` in `run_serial`/`per_core_worker`, so this (or a propka failure in `find_ligand_charge`) aborts the **whole batch**. Fix: `len(data) >= 9`, and move config writing inside the `try`.
 10. `drPrep.run_with_log` uses `command.split()` with no shell: paths containing spaces break, and in `make_amber_params` the `> TLEAP.out` redirection is passed to tleap as literal arguments (unverified whether TLEAP.out is then written; `leap.log` is). Fix: pass argument lists and `stdout=open(tleapOutput, "w")`.
 11. `drFixer.reset_chain_residues_ligands` refuses more than one copy of a ligand residue name (see 5. Ligands).
 12. The `skipPdbTriage` validation in `drConfigTriage.check_miscInfo` stores the non-bool error under the key `boxGeometry`. Fix the key.
-13. `check_ligandInfo` does `ligandInfoDisorders[f"ligand_{i}"]["ligandName"] = ...` on a missing key, so an entry without `ligandName` raises KeyError instead of a config report. Fix: initialise the dict first.
+13. **Fixed.** `check_ligandInfo` does `ligandInfoDisorders[f"ligand_{i}"]["ligandName"] = ...` on a missing key, so an entry without `ligandName` raises KeyError instead of a config report. Fix: initialise the dict first.
 
 ## Reference: worked-example inputs (triage helper output)
 

@@ -63,6 +63,7 @@ Add `--json` to print a function's return value as well as its report. The funct
   complete drMD runs. Please report anything that does not match what drMD does.
 - Each skill lists the drMD bugs that affect its topic, with proposed fixes. The consolidated list is
   [`drmd-developer-guide/references/known-bugs.md`](drmd-developer-guide/references/known-bugs.md).
-  When a bug is fixed, update the skills that mention it.
+  Items marked **Fixed** were fixed by the bug-fix commits that follow the skills on the `agent_skills` branch;
+  the scripts read the drMD source to tell whether a checkout has those fixes. When a bug is fixed, update the skills that mention it.
 - After changing drMD's code, run `uv run python .claude/skills/drmd-developer-guide/scripts/code_audit.py run_all_audits`
   to see config keys that are read but never validated, candidate bug patterns, and the call tree.

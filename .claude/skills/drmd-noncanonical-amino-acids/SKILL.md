@@ -19,12 +19,12 @@ Run them from the drMD repo root, either as a command (`uv run python .claude/sk
 | Stage | Code | What happens to an ncAA |
 |---|---|---|
 | Config | `miscInfo.nonCanonicalResidueNames: [AIB, ...]` | Passed through unvalidated (no type or name check). |
-| PDB triage | `drPdbTriage.check_for_non_canonical_amino_acids` | Any non-canonical residue with N, CA, C and O is flagged. Because of a bug (below) it is flagged even when the parameters exist, and drMD exits. |
+| PDB triage | `drPdbTriage.check_for_non_canonical_amino_acids` | Any non-canonical residue with N, CA, C and O is flagged. With the parameter files present it passes; on main @ 1bcde0c a bug (below) flags it anyway and drMD exits. |
 | Per-run config | `drConfigWriter.make_ligandInfo` | Listed ncAAs are excluded from ligand detection. **An unlisted ncAA becomes a "ligand"** and goes through antechamber, which fails. |
 | Protonation | `drPrep.prepare_protein_structure` | If the canonical residues already have H atoms (`proteinInfo.protons`), pdb2pqr is skipped. Otherwise pdb2pqr runs on the whole chain and does not know the ncAA. |
 | Parameters | `drPrep.get_non_cannonical_amino_acid_data` | Looks for `<inputDir>/<NAME>.mol2`, `<NAME>.frcmod` and `<NAME>.lib`. **All three must exist**; otherwise the residue is silently skipped and tleap fails on an unknown residue. |
 | tleap | `drPrep.make_amber_params` | Loads ff19SB (ff14SB/ff19SB for membranes) + gaff2 + TIP3P + ions, then `loadmol2`, `loadamberparams` and `loadoff` for each ncAA, then `loadpdb`. The **lib unit** is the template that is matched to the PDB residue name. |
-| Renumbering | `drFixer.reset_chain_residues_protein` | Uses CA atoms; for ncAAs without CA it uses the residue's first atom. **Crashes if every ncAA present has a CA** (bug below). |
+| Renumbering | `drFixer.reset_chain_residues_protein` | Uses CA atoms; for ncAAs without CA it uses the residue's first atom. On main @ 1bcde0c this **crashes if every ncAA present has a CA** (bug below). |
 | Selections | `drSelector` | `protein` and `backbone` match canonical names only, so they exclude ncAAs. `ligand` includes ncAAs. |
 | Membrane | `drMembrane.prepare_membrane_inputs` | Copies `.mol2/.frcmod/.lib/.prepi` into the cleaned input dir. ncAA + membrane is untested. |
 
@@ -60,7 +60,7 @@ that drMD's ROADMAP points to). Whatever tool you use, the files must satisfy th
 ```yaml
 miscInfo:
   pH: 7.4
-  skipPdbTriage: True            # required until the triage bug is fixed (see Known bugs)
+  skipPdbTriage: False           # set True only on main @ 1bcde0c (triage bug, see Known bugs)
   nonCanonicalResidueNames: [AIB]
   firstAidMaxRetries: 10         # WE7/WE8 use 0; keep firstAid on for new ncAA systems
 restraintsForEquil: &eqRestraints
@@ -85,7 +85,7 @@ cfg = yaml.safe_load(open("my_config.yaml"))
 res = check_ncaa_inputs(cfg["pathInfo"]["inputDir"], cfg["miscInfo"]["nonCanonicalResidueNames"], cfg)
 print_ncaa_report(res)
 ```
-It checks file presence, lib unit name, head/tail, integer charge, PDB-vs-lib atom names, hydrogens on canonical residues, uncapped terminal ncAAs, amino-acid-like residues missing from the list (these would become ligands), the drFixer crash condition, `skipPdbTriage`, and restraint coverage. Fix every ERROR. Read every WARNING and either fix it or state why it is acceptable.
+It checks file presence, lib unit name, head/tail, integer charge, PDB-vs-lib atom names, hydrogens on canonical residues, uncapped terminal ncAAs, amino-acid-like residues missing from the list (these would become ligands), the drFixer crash condition and `skipPdbTriage` (both only on checkouts without the fixes; it reads the drMD source to tell), and restraint coverage. Fix every ERROR. Read every WARNING and either fix it or state why it is acceptable.
 
 ### 5. Run and verify
 
@@ -97,10 +97,12 @@ Run with `uv run python src/drMD.py --config my_config.yaml` from the drMD repo.
 
 ## Known bugs on the ncAA path (main @ 1bcde0c)
 
+Items marked **Fixed** are fixed on the `agent_skills` branch (and in drMD versions that include it); they still apply to main @ 1bcde0c and older checkouts.
+
 Patching the user's drMD checkout changes their code, so propose these fixes and apply them only when asked.
 
-1. `drPdbTriage.look_for_ncaa_params` has the bare statements `True` / `False` instead of returning them, so it always returns None. As a result, every ncAA with N/CA/C/O is reported as lacking parameters and drMD calls `exit(1)`. Workaround: `skipPdbTriage: True`. Fix: `return p.exists(frcmod) and p.exists(mol2) and p.exists(lib)`.
-2. `drFixer._account_for_no_CA_ncaas` returns `pd.concat(ncaaRefDfs)` without guarding the empty case. When every ncAA present has a CA atom (AIB, most side-chain-modified residues), the list is empty and prep raises `ValueError: No objects to concatenate` after tleap has succeeded. Worked Example 7 fails this way. Fix: `return pd.concat(ncaaRefDfs) if ncaaRefDfs else pdbDf.iloc[0:0]`.
+1. **Fixed.** `drPdbTriage.look_for_ncaa_params` has the bare statements `True` / `False` instead of returning them, so it always returns None. As a result, every ncAA with N/CA/C/O is reported as lacking parameters and drMD calls `exit(1)`. Workaround: `skipPdbTriage: True`. Fix: `return p.exists(frcmod) and p.exists(mol2) and p.exists(lib)`.
+2. **Fixed.** `drFixer._account_for_no_CA_ncaas` returns `pd.concat(ncaaRefDfs)` without guarding the empty case. When every ncAA present has a CA atom (AIB, most side-chain-modified residues), the list is empty and prep raises `ValueError: No objects to concatenate` after tleap has succeeded. Worked Example 7 fails this way. Fix: `return pd.concat(ncaaRefDfs) if ncaaRefDfs else pdbDf.iloc[0:0]`.
 3. `make_amber_params` assigns every ncAA mol2 to the same tleap variable (`ncaa = loadmol2 ...`). This is harmless because residue matching uses the lib unit names, but it means the lib, not the mol2, decides atom types and charges.
 
 ## Reference: the worked examples
