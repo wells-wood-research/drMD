@@ -58,7 +58,7 @@ Items 1-10 are summarised in SKILL.md.
 24. `run_with_log`: `result` is unbound if `drSplash.print_prep_failed` ever stops exiting. `ligand_mol2` passes `<inputDir>/sqm.out` as the debug file, while antechamber writes sqm.out in the cwd (the ligand prep dir) → the error screen may itself raise FileNotFoundError. *static*.
 25. `choose_to_skip_prep` checks `PROT/` for no-ligand runs, but ion-containing inputs are built in `WHOLE/` → re-prep on every restart.
     `drMethodsWriter.get_solvation_atom_counts` makes the same assumption → IndexError (caught; the methods file is then truncated). *static*.
-26. `drPdbTriage.look_for_ncaa_params` returns None; log-name mismatch `01_pdbTriage.log` vs `pdb_triage.log` (triage reruns every time). `check_for_ions_with_incorrect_names` only inspects the first residue of each chain. *static*.
+26. **[Fixed on branch `agent_skills`: `look_for_ncaa_params` returns its result (log-name and ion-name points remain)]** `drPdbTriage.look_for_ncaa_params` returns None; log-name mismatch `01_pdbTriage.log` vs `pdb_triage.log` (triage reruns every time). `check_for_ions_with_incorrect_names` only inspects the first residue of each chain. *static*.
 27. `drFixer._account_for_no_CA_ncaas`: `pd.concat` on an empty list (see drmd-noncanonical-amino-acids). `find_ligand_charge` writes the ligand PDB and `.pka` into `00_configs` (cwd).
 28. `drRestraints.create_position_restraint` uses `inpcrd` (prep) coordinates as reference, so restraints in later steps pull back to the prep geometry, not the step's start. *static; may be intended*.
 
