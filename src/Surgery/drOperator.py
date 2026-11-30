@@ -129,6 +129,8 @@ def choose_platform(config: Dict) -> openmm.Platform:
         platform=openmm.Platform.getPlatformByName("OpenCL")
     elif usePlatform == "CPU":
         platform=openmm.Platform.getPlatformByName("CPU")
+    else:
+        raise ValueError(f"Unknown platform '{config['hardwareInfo']['platform']}': use CUDA, OpenCL or CPU")
 
     return platform
 ###########################################################################################
