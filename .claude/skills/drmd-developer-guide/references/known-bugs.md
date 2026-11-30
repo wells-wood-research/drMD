@@ -49,6 +49,8 @@ Items 1-10 are summarised in SKILL.md.
 
 32. **[Fixed on branch `agent_skills`]** `check_simulationInfo`: a step without `stepName` set the local `simulationInfo = False` instead of `simulationInfoOk`, so validation passed and the run later failed with KeyError.
 
+33. **[Fixed on branch `agent_skills`]** `check_pathInfo`: a missing `outputDir` was given the default but still made validation fail, so Worked Example 4 ("Using drMD defaults", which sets only inputDir) could not run.
+
 ## Prep (drPrep, drPdbTriage, drFixer)
 
 23. `make_amber_params`: `tleap -f X > TLEAP.out` is run without a shell (via `run_with_log`'s `split()`). *static; effect on TLEAP.out unverified*.

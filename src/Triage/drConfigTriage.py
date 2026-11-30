@@ -147,9 +147,9 @@ def check_pathInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool
     ## validate outputDir
     outputDir = pathInfo.get("outputDir", None)
     if outputDir is None:
+        ## outputDir is created automatically, so the default (<current dir>/outputs) is safe to use
         config["pathInfo"]["outputDir"] = configDefaults["pathInfo"]["outputDir"]
         pathInfoDisorders["outputDir"] = "Automatic Default Used!"
-        pathInfoOk = False
     else:
         if not isinstance(Path(outputDir), PathLike):
             pathInfoDisorders["outputDir"] = "outputDir must be a PathLike string!"
