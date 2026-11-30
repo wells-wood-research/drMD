@@ -44,7 +44,7 @@ Items 1-10 are summarised in SKILL.md.
     `check_shared_simulation_options` treats `temperature: 0` as absent; `check_restraint_parameters` compares a non-numeric `phi0`/`r0`/`theta0` → TypeError.
 20. **[Fixed on branch `agent_skills`: `"all"` is treated as a wildcard like `"_"` (list and all-wildcard points remain)]** Selections: `check_selection` accepts `RES_NAME: "all"` but `drSelector.get_atom_indexes` treats only `"_"` as a wildcard. **Tested** on WE1 6eqe_1.pdb: `"_"` → 1 atom, `"all"` → 0 atoms.
     The selector supports lists that the validator rejects (and a list currently crashes the validator via item 15). An all-`"_"` custom entry → `np.logical_and.reduce([])` (*static*).
-21. `drConfigWriter.extract_charge_from_mol2`: `len(data) >= 7` but it reads `data[8]` (IndexError on 8-column atom lines). `make_ligandInfo` calls propka at a hard-coded pH 7.4, not `miscInfo.pH`. *static*.
+21. **[Fixed on branch `agent_skills`: length check matches the index read (propka pH point remains)]** `drConfigWriter.extract_charge_from_mol2`: `len(data) >= 7` but it reads `data[8]` (IndexError on 8-column atom lines). `make_ligandInfo` calls propka at a hard-coded pH 7.4, not `miscInfo.pH`. *static*.
 22. `drDependencies._uses_ligands` checks the batch `ligandInfo`, but ligands are auto-detected, so obabel/antechamber/parmchk2 are not checked for most ligand runs. *static*.
 
 32. **[Fixed on branch `agent_skills`]** `check_simulationInfo`: a step without `stepName` set the local `simulationInfo = False` instead of `simulationInfoOk`, so validation passed and the run later failed with KeyError.

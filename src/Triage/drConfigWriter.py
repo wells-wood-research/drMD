@@ -153,7 +153,7 @@ def extract_charge_from_mol2(mol2File: FilePath) -> int:
                 break
             if readingAtoms:
                 data = line.split()
-                if len(data) >= 7:
+                if len(data) >= 9:
                     partialCharge = float(data[8])
                     partialCharges.append(partialCharge)
     netCharge = int(round(sum(partialCharges),0))
