@@ -42,7 +42,7 @@ Items 1-10 are summarised in SKILL.md.
 19. `validate_config`: the shallow merge adds a junk `simInfo` key (**tested**). Unknown top-level keys are accepted silently (**tested**), so WE3's stale `loggingInfo.trajectorySelections` is ignored.
     A missing `pathInfo` is reported as "default used" but is fatal. In `check_miscInfo`, a bad `skipPdbTriage` is reported under `boxGeometry`, and `boxSize` must be an int (10.0 is rejected).
     `check_shared_simulation_options` treats `temperature: 0` as absent; `check_restraint_parameters` compares a non-numeric `phi0`/`r0`/`theta0` → TypeError.
-20. Selections: `check_selection` accepts `RES_NAME: "all"` but `drSelector.get_atom_indexes` treats only `"_"` as a wildcard. **Tested** on WE1 6eqe_1.pdb: `"_"` → 1 atom, `"all"` → 0 atoms.
+20. **[Fixed on branch `agent_skills`: `"all"` is treated as a wildcard like `"_"` (list and all-wildcard points remain)]** Selections: `check_selection` accepts `RES_NAME: "all"` but `drSelector.get_atom_indexes` treats only `"_"` as a wildcard. **Tested** on WE1 6eqe_1.pdb: `"_"` → 1 atom, `"all"` → 0 atoms.
     The selector supports lists that the validator rejects (and a list currently crashes the validator via item 15). An all-`"_"` custom entry → `np.logical_and.reduce([])` (*static*).
 21. `drConfigWriter.extract_charge_from_mol2`: `len(data) >= 7` but it reads `data[8]` (IndexError on 8-column atom lines). `make_ligandInfo` calls propka at a hard-coded pH 7.4, not `miscInfo.pH`. *static*.
 22. `drDependencies._uses_ligands` checks the batch `ligandInfo`, but ligands are auto-detected, so obabel/antechamber/parmchk2 are not checked for most ligand runs. *static*.
