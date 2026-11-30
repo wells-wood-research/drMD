@@ -109,8 +109,8 @@ def run_metadynamics(prmtop: app.Topology,
                                      temperature=sim["temperature"],
                                      biasFactor=metaDynamicsInfo["biasFactor"],
                                      height=metaDynamicsInfo["height"],
-                                     frequency=50,
-                                     saveFrequency=50,
+                                     frequency=int(metaDynamicsInfo.get("frequency", 50)),
+                                     saveFrequency=int(metaDynamicsInfo.get("frequency", 50)),
                                      biasDir=simDir)
     
 
