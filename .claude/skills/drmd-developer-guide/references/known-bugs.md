@@ -9,7 +9,7 @@ Items 1-10 are summarised in SKILL.md.
 1. `drFirstAid.firstAid_handler` (2nd def, line 105) + `run_first_aid_protocol`: `**kwargs` is copied, so the recovered saveFile is dropped and the retry restarts
    from the previous step's XML with `sim["nSteps"]` reduced. Retries increment twice. *static*. Fix: `saveFile, retries = run_first_aid_protocol(...)`,
    `kwargs["saveFile"] = saveFile`, remove the trailing `retries += 1`.
-2. `drMeta.run_metadynamics` carries `@drFirstAid.firstAid_handler()` and is wrapped again by `drOperator.run_simulation`. With `firstAidMaxRetries: 0`
+2. **[Fixed on branch `agent_skills`: the decorator is removed from drMeta; the `raise "Unknown Error"` is fixed separately]** `drMeta.run_metadynamics` carries `@drFirstAid.firstAid_handler()` and is wrapped again by `drOperator.run_simulation`. With `firstAidMaxRetries: 0`
    the inner wrapper never enters its loop and ends at `raise "Unknown Error"` (TypeError). *static*. Fix: early `return simulationFunction(...)` when 0,
    `raise RuntimeError("firstAid failed")`, and drop the decorator in drMeta.
 3. `drSim.run_energy_minimisation` ignores `saveFile` (it sets `inpcrd.positions`). A mid-protocol EM, and firstAid's EM (`run_firstAid_energy_minimisation`), restart from prep coordinates. *static*.

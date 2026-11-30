@@ -18,7 +18,7 @@ from UtilitiesCloset import drSelector, drFixer
 ########################################################################################################
 ########################################################################################################
 @drLogger.monitor_progress_decorator()
-@drFirstAid.firstAid_handler()
+# @drFirstAid.firstAid_handler()   ## applied by drOperator.run_simulation when firstAidMaxRetries > 0 (as for drSim.run_molecular_dynamics)
 @drCheckup.check_up_handler()
 def run_metadynamics(prmtop: app.Topology,
                       inpcrd: any,
