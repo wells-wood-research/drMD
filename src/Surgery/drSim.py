@@ -137,7 +137,8 @@ def process_sim_data(sim: Dict) -> Dict:
     # Set up unit translator
     timescale: Dict = {"fs":unit.femtoseconds,
                  "ps":unit.picoseconds,
-                 "ns":unit.nanoseconds}
+                 "ns":unit.nanoseconds,
+                 "ms":unit.milliseconds}
     
     # Read timestep data and process it
     timestepData = sim["timestep"].split()
@@ -146,7 +147,7 @@ def process_sim_data(sim: Dict) -> Dict:
 
     # Read duration data and process it
     durationData = sim["duration"].split()
-    duration: int = int(durationData[0]) * timescale[durationData[1]]
+    duration: unit.Quantity = float(durationData[0]) * timescale[durationData[1]]
     sim["duration"] = duration
 
     # Read log interval data and process it
@@ -156,7 +157,7 @@ def process_sim_data(sim: Dict) -> Dict:
     sim["logInterval"] = logIntervalInSteps
 
     # Calculate number of steps
-    nSteps: int = int(duration / timestep)
+    nSteps: int = int(round(duration / timestep))
     sim["nSteps"] = nSteps
 
     # Calculate number of log steps (every 500 steps)
