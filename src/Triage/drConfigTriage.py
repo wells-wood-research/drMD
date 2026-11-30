@@ -538,6 +538,9 @@ def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
         disorders = {}
         disorders, stepName, simulationType, sharedOptionsOk, simulationWithDefaults  = check_shared_simulation_options(simulation, disorders)
         simulationInfoOk *= sharedOptionsOk
+        ## simulationType is case-insensitive ("NpT" == "NPT"); normalise once so later checks and drOperator agree
+        if isinstance(simulationWithDefaults.get("simulationType"), str):
+            simulationWithDefaults["simulationType"] = simulationWithDefaults["simulationType"].upper()
 
         ## if we don't have stepName, further checks wont work.
         if stepName is None:
