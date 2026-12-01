@@ -66,6 +66,17 @@ simulationInfo:
     simulationType: EM
     temperature: 300
     maxIterations: -1
+    ## The SAME restraints as step 02, and this is not optional. Position
+    ## restraint reference coordinates are taken from the pre-minimisation
+    ## coordinates. Minimising without them lets the solute relax away from
+    ## those references, and step 02 then starts with tens of thousands of
+    ## kJ/mol stored in the restraint, which blows the simulation up.
+    restraintInfo:
+      - restraintType: position
+        parameters:
+          k: 1000
+        selection:
+          keyword: protein
 
   ## Required if solvated. Lets the water relax around the solute and the box
   ## density settle. Position restraints hold the peptide still meanwhile,

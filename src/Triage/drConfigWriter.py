@@ -86,6 +86,9 @@ def make_per_protein_config(
     ## membrane simulations: pass membrane options through to each run
     if batchConfig.get("membraneInfo"):
         runConfig["membraneInfo"] = batchConfig["membraneInfo"]
+    ## umbrella sampling: pass the window definitions through to each run
+    if batchConfig.get("umbrellaInfo"):
+        runConfig["umbrellaInfo"] = batchConfig["umbrellaInfo"]
     # Write config to YAML
     configYaml: FilePath = p.join(yamlDir, f"{protName}_config.yaml")
     with open(configYaml, "w") as f:

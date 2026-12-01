@@ -104,6 +104,11 @@ simulationInfo:
     simulationType: EM
     temperature: 300
     maxIterations: -1
+    ## The SAME restraints as the equilibration steps, and this is not
+    ## optional. Position restraint reference coordinates are taken from the
+    ## pre-minimisation coordinates, so minimising without them leaves step 02
+    ## holding tens of thousands of kJ/mol of restraint energy.
+    restraintInfo: *equilibriationRestraints
 
   - stepName: 02_NVT_pre-equilibriation
     simulationType: NVT

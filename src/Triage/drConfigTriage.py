@@ -450,6 +450,13 @@ def check_umbrellaInfo(config: dict) -> Tuple[dict, dict, bool]:
         disorders["temperature"] = "temperature must be a positive number"
         umbrellaInfoOk = False
 
+    ## optional: histogram resolution of the PMF along each collective variable
+    binsPerCV = umbrellaInfo.get("binsPerCV", None)
+    if binsPerCV is not None:
+        if not isinstance(binsPerCV, int) or isinstance(binsPerCV, bool) or binsPerCV < 2:
+            disorders["binsPerCV"] = "binsPerCV must be an integer of at least 2"
+            umbrellaInfoOk = False
+
     ## collective variables
     collectiveVariables = umbrellaInfo.get("collectiveVariables", None)
     if collectiveVariables is None:

@@ -26,11 +26,15 @@ import os
 from os import path as p
 import math
 import json
+import copy
+import time
 import itertools
-from typing import List, Dict, Tuple, Any
+from typing import List, Dict, Tuple, Any, Optional
 
 ## drMD modules
+from Surgery import drSim, drFirstAid
 from ExaminationRoom import drLogger
+from UtilitiesCloset import drSelector
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 
 ######################################################################################################
@@ -204,10 +208,41 @@ def write_manifest(windows: List[Dict], umbrellaInfo: Dict, outDir: str) -> str:
 
 
 ######################################################################################################
+def resolve_cv_atom_indexes(collectiveVariables: List[Dict], pdbFile: FilePath) -> List[List[int]]:
+    """
+    Resolve each collective variable's four atoms into indexes of pdbFile.
+
+    Kept separate from compute_cv_timeseries so that the indexes can be resolved
+    ONCE, against a reference structure, and then reused for every window. They
+    must not be re-resolved against each window's own PDB: drMD writes the
+    endpoint PDB of an MD step with OpenMM, which renames chains ("1" instead of
+    "A", because drFixer.reset_chains_residues is only applied after energy
+    minimisation), so a selection naming a chain silently matches nothing there.
+
+    Parameters:
+        collectiveVariables (List[Dict]): validated collectiveVariables block
+        pdbFile (FilePath): structure to resolve against
+
+    Returns:
+        List[List[int]]: one list of four atom indexes per collective variable
+    """
+    atomQuartets: List[List[int]] = []
+    for cv in collectiveVariables:
+        indexes = drSelector.get_atom_indexes(cv["selection"], pdbFile)
+        if len(indexes) != 4:
+            raise ValueError(
+                f"collective variable '{cv['name']}' selected {len(indexes)} atoms of "
+                f"{pdbFile}, a torsion needs exactly four")
+        atomQuartets.append(indexes)
+    return atomQuartets
+
+
+######################################################################################################
 def compute_cv_timeseries(trajectoryFile: FilePath,
                           topologyFile: FilePath,
                           collectiveVariables: List[Dict],
-                          pdbFile: FilePath) -> "np.ndarray":
+                          pdbFile: FilePath,
+                          atomQuartets: Optional[List[List[int]]] = None) -> "np.ndarray":
     """
     Read one window's trajectory and return its collective variables per frame.
 
@@ -231,14 +266,8 @@ def compute_cv_timeseries(trajectoryFile: FilePath,
 
     traj = mdtraj.load(trajectoryFile, top=topologyFile)
 
-    atomQuartets: List[List[int]] = []
-    for cv in collectiveVariables:
-        indexes = drSelector.get_atom_indexes(cv["selection"], pdbFile)
-        if len(indexes) != 4:
-            raise ValueError(
-                f"collective variable '{cv['name']}' selected {len(indexes)} atoms, "
-                f"a torsion needs exactly four")
-        atomQuartets.append(indexes)
+    if atomQuartets is None:
+        atomQuartets = resolve_cv_atom_indexes(collectiveVariables, pdbFile)
 
     ## mdtraj returns radians in [-pi, pi]
     dihedrals = mdtraj.compute_dihedrals(traj, np.array(atomQuartets))
@@ -386,3 +415,360 @@ def compute_pmf(samples: List["np.ndarray"],
         "empty_bins": emptyBins,
         "occupancy": occupancy,
     }
+
+
+######################################################################################################
+##                              ORCHESTRATION
+##
+##  Everything above turns config into windows, or trajectories into a PMF.
+##  Everything below actually runs the windows, one after another, through the
+##  ordinary drSim path.
+######################################################################################################
+def make_window_sim(template: Dict, stepName: str, restraintInfo: List[Dict]) -> Dict:
+    """
+    Build one simulation step dictionary for a window.
+
+    The deep copy is not cosmetic. drSim.process_sim_data mutates the dictionary
+    it is handed, replacing the "2 fs" strings with openmm Quantities and setting
+    a "processed" flag. Handing the same template to a second window would make
+    process_sim_data call .split() on a Quantity and raise. Every window gets its
+    own copy.
+
+    Parameters:
+        template (Dict): umbrellaInfo["windowEquilibration"] or ["windowProduction"]
+        stepName (str): directory name for this step inside the window directory
+        restraintInfo (List[Dict]): the biasing restraints for this window
+
+    Returns:
+        Dict: a simulation step dictionary ready for drSim.run_molecular_dynamics
+    """
+    sim: Dict = copy.deepcopy(template)
+    sim["stepName"] = stepName
+    sim["restraintInfo"] = copy.deepcopy(restraintInfo)
+    ## in case a template was reused and already processed elsewhere
+    sim.pop("processed", None)
+    return sim
+
+
+######################################################################################################
+def check_collective_variables_visible(config: Dict,
+                                       collectiveVariables: List[Dict],
+                                       pdbFile: FilePath,
+                                       workDir: DirectoryPath) -> FilePath:
+    """
+    Fail before sampling if the collective variable atoms will not be written
+    to the trajectories.
+
+    drMD trajectories contain only the atoms matched by
+    miscInfo.trajectorySelections, and the PMF is computed from those
+    trajectories. If a collective variable atom is outside that selection the
+    windows all run to completion and the analysis then fails, having spent the
+    entire sampling budget. This check costs one PDB slice.
+
+    It also catches the opposite mistake. drSelector concatenates the matches of
+    each trajectorySelection without de-duplicating, so two overlapping
+    selections write the same atom to the trajectory twice and the collective
+    variable then resolves to eight atoms instead of four.
+
+    Parameters:
+        config (Dict): the full config
+        collectiveVariables (List[Dict]): validated collectiveVariables block
+        pdbFile (FilePath): the prepared, solvated system PDB
+        workDir (DirectoryPath): somewhere to put the throwaway sliced PDB
+
+    Returns:
+        FilePath: the sliced reference PDB, whose atom order matches every
+                  window trajectory and against which the collective variable
+                  indexes should be resolved.
+        Raises ValueError naming the offending collective variable.
+    """
+    preflightDir: str = p.join(workDir, "preflight")
+    os.makedirs(preflightDir, exist_ok=True)
+    slicedPdb: str = p.join(preflightDir, "trajectory_atoms.pdb")
+    drSelector.slice_pdb_file(config["miscInfo"]["trajectorySelections"], pdbFile, slicedPdb)
+
+    for cv in collectiveVariables:
+        inSystem: List[int] = drSelector.get_atom_indexes(cv["selection"], pdbFile)
+        if len(inSystem) != 4:
+            raise ValueError(
+                f"collective variable '{cv['name']}' selects {len(inSystem)} atoms of the "
+                f"prepared system, a torsion needs exactly four. Check the customSelection "
+                f"in your config against {pdbFile}")
+
+        inTrajectory: List[int] = drSelector.get_atom_indexes(cv["selection"], slicedPdb)
+        if len(inTrajectory) == 0:
+            raise ValueError(
+                f"collective variable '{cv['name']}' is not written to the trajectories. "
+                f"miscInfo.trajectorySelections does not match its atoms, so the PMF could "
+                f"not be computed after sampling. Add a selection that covers the collective "
+                f"variable atoms.")
+        if len(inTrajectory) != 4:
+            raise ValueError(
+                f"collective variable '{cv['name']}' resolves to {len(inTrajectory)} atoms "
+                f"in the trajectory, expected four. Overlapping entries in "
+                f"miscInfo.trajectorySelections duplicate atoms; make the selections "
+                f"disjoint.")
+
+    drLogger.log_info("Umbrella preflight: all collective variable atoms are present in the trajectories", True)
+    return slicedPdb
+
+
+######################################################################################################
+def run_one_window(window: Dict,
+                   collectiveVariables: List[Dict],
+                   umbrellaInfo: Dict,
+                   config: Dict,
+                   umbrellaDir: DirectoryPath,
+                   prmtop: Any,
+                   inpcrd: Any,
+                   platform: Any,
+                   pdbFile: FilePath,
+                   saveFile: FilePath) -> FilePath:
+    """
+    Equilibrate and then run production for a single window.
+
+    Both steps are ordinary restrained NPT simulations run through
+    drSim.run_molecular_dynamics, which is why no new simulationType is needed.
+    The equilibration output seeds the production run; the production output is
+    returned so that it can seed the next window.
+
+    Parameters:
+        window (Dict): one entry from expand_windows
+        collectiveVariables (List[Dict]): used for the atom selections
+        umbrellaInfo (Dict): holds the two step templates
+        config (Dict): the full config, passed through to drSim
+        umbrellaDir (DirectoryPath): parent directory for all windows
+        prmtop, inpcrd, platform: as built by drOperator
+        pdbFile (FilePath): reference PDB
+        saveFile (FilePath): state this window starts from
+
+    Returns:
+        FilePath: the production state XML for this window
+    """
+    windowDir: str = p.join(umbrellaDir, window["name"])
+    os.makedirs(windowDir, exist_ok=True)
+
+    restraintInfo: List[Dict] = make_window_restraintInfo(window, collectiveVariables)
+
+    ## first aid wrapping, to match how drOperator treats ordinary MD steps
+    runner = drSim.run_molecular_dynamics
+    if config["miscInfo"]["firstAidMaxRetries"] > 0:
+        runner = drFirstAid.firstAid_handler()(runner)
+
+    for templateKey, stepName in (("windowEquilibration", "equilibration"),
+                                  ("windowProduction", "production")):
+        sim: Dict = make_window_sim(umbrellaInfo[templateKey], stepName, restraintInfo)
+        saveFile = runner(prmtop=prmtop,
+                          inpcrd=inpcrd,
+                          sim=sim,
+                          saveFile=saveFile,
+                          outDir=windowDir,
+                          platform=platform,
+                          refPdb=pdbFile,
+                          config=config)
+
+    return saveFile
+
+
+######################################################################################################
+def collect_window_samples(windows: List[Dict],
+                           collectiveVariables: List[Dict],
+                           umbrellaDir: DirectoryPath,
+                           referencePdb: FilePath) -> Tuple[List["np.ndarray"], List[Dict]]:
+    """
+    Read every window's production trajectory and measure its collective variables.
+
+    Windows with no trajectory are dropped rather than faked, and the windows
+    list returned is filtered to match the samples, so that MBAR is never handed
+    a window it has no data for.
+
+    Parameters:
+        windows (List[Dict]): output of expand_windows
+        collectiveVariables (List[Dict]): validated collectiveVariables block
+        umbrellaDir (DirectoryPath): parent directory for all windows
+        referencePdb (FilePath): the sliced reference written by the preflight.
+                                 Atom indexes are resolved against this once and
+                                 reused, because each window's own PDB is written
+                                 by OpenMM and may carry different chain labels.
+
+    Returns:
+        (samples, sampledWindows): aligned lists
+    """
+    import mdtraj
+
+    atomQuartets: List[List[int]] = resolve_cv_atom_indexes(collectiveVariables, referencePdb)
+    referenceAtoms: int = mdtraj.load(referencePdb).n_atoms
+
+    samples: List["np.ndarray"] = []
+    sampledWindows: List[Dict] = []
+    missing: List[str] = []
+
+    for window in windows:
+        productionDir: str = p.join(umbrellaDir, window["name"], "production")
+        trajectory: str = p.join(productionDir, "trajectory.dcd")
+        topology: str = p.join(productionDir, "trajectory.pdb")
+        if not (p.isfile(trajectory) and p.isfile(topology)):
+            missing.append(window["name"])
+            continue
+        ## the trajectory holds only the atoms in trajectorySelections, in the
+        ## same order as the reference slice, so the pre-resolved indexes apply
+        windowAtoms: int = mdtraj.load(topology).n_atoms
+        if windowAtoms != referenceAtoms:
+            raise ValueError(
+                f"{window['name']} trajectory has {windowAtoms} atoms but the reference "
+                f"slice has {referenceAtoms}. The trajectory selections changed between "
+                f"windows, so their frames cannot be pooled.")
+        samples.append(compute_cv_timeseries(trajectory, topology, collectiveVariables,
+                                             referencePdb, atomQuartets=atomQuartets))
+        sampledWindows.append(window)
+
+    if missing:
+        drLogger.log_info(f"Umbrella analysis: {len(missing)} windows have no trajectory and were skipped", True)
+
+    return samples, sampledWindows
+
+
+######################################################################################################
+def write_pmf_outputs(result: Dict[str, Any], umbrellaDir: DirectoryPath) -> Dict[str, str]:
+    """
+    Write the PMF to disk as both a numpy archive and a flat CSV.
+
+    The CSV has one row per bin with a column per collective variable, so a 1D
+    PMF and a 2D surface are written by the same code and both are trivially
+    plottable.
+
+    Parameters:
+        result (Dict): the dictionary returned by compute_pmf
+        umbrellaDir (DirectoryPath): where to write
+
+    Returns:
+        Dict[str, str]: paths of the files written
+    """
+    import numpy as np
+
+    pmf = result["pmf"]
+    binCentres = result["bin_centres"]
+
+    npzFile: str = p.join(umbrellaDir, "pmf.npz")
+    np.savez(npzFile,
+             pmf=pmf,
+             occupancy=result["occupancy"],
+             overlap=result["overlap"],
+             n_effective=result["n_effective"],
+             temperature=result["temperature"],
+             **{f"bin_centres_{i}": c for i, c in enumerate(binCentres)})
+
+    csvFile: str = p.join(umbrellaDir, "pmf.csv")
+    nCVs: int = len(binCentres)
+    with open(csvFile, "w") as f:
+        header = ",".join([f"cv{i}" for i in range(nCVs)] + ["pmf_kJ_per_mol", "counts"])
+        f.write(header + "\n")
+        for index in itertools.product(*[range(len(c)) for c in binCentres]):
+            coords = [f"{binCentres[i][index[i]]:.4f}" for i in range(nCVs)]
+            value = pmf[index]
+            counts = result["occupancy"][index]
+            valueText = "" if (value != value) else f"{value:.6f}"     # NaN -> blank
+            f.write(",".join(coords + [valueText, f"{int(counts)}"]) + "\n")
+
+    return {"npz": npzFile, "csv": csvFile}
+
+
+######################################################################################################
+def run_umbrella_sampling(config: Dict,
+                          outDir: DirectoryPath,
+                          prmtop: Any,
+                          inpcrd: Any,
+                          platform: Any,
+                          pdbFile: FilePath,
+                          seedSaveFile: FilePath) -> Optional[Dict[str, Any]]:
+    """
+    Run the whole umbrella sampling stage: every window, then the PMF.
+
+    Called by drOperator after the shared simulationInfo steps have prepared and
+    equilibrated the system once. Windows run sequentially, each seeded from the
+    previous window's production state, with the first seeded from the final
+    shared preparation step. A window whose production state already exists is
+    skipped, so an interrupted run resumes where it stopped.
+
+    Parameters:
+        config (Dict): the full validated config
+        outDir (DirectoryPath): the run's output directory
+        prmtop, inpcrd, platform: as built by drOperator
+        pdbFile (FilePath): the prepared system PDB
+        seedSaveFile (FilePath): final state of the shared preparation
+
+    Returns:
+        Dict: the compute_pmf result, or None if no window produced data
+    """
+    umbrellaInfo: Dict = config["umbrellaInfo"]
+    collectiveVariables: List[Dict] = umbrellaInfo["collectiveVariables"]
+
+    umbrellaDir: str = p.join(outDir, "umbrella_sampling")
+    os.makedirs(umbrellaDir, exist_ok=True)
+
+    windows: List[Dict] = expand_windows(umbrellaInfo)
+    write_manifest(windows, umbrellaInfo, umbrellaDir)
+
+    if umbrellaInfo.get("seedFrom", None):
+        raise NotImplementedError(
+            "umbrellaInfo.seedFrom is not implemented. drMD trajectories contain only the "
+            "atoms in miscInfo.trajectorySelections, so a frame from one cannot restore the "
+            "positions of the whole solvated system. Leave seedFrom null to chain windows "
+            "from one another.")
+
+    referencePdb: FilePath = check_collective_variables_visible(config, collectiveVariables,
+                                                               pdbFile, umbrellaDir)
+
+    drLogger.log_info(f"Umbrella sampling: {len(windows)} windows, run sequentially", True)
+
+    saveFile: FilePath = seedSaveFile
+    startTime: float = time.time()
+
+    for windowIndex, window in enumerate(windows):
+        productionXml: str = p.join(umbrellaDir, window["name"], "production", "production.xml")
+        if p.isfile(productionXml):
+            drLogger.log_info(f"Skipping {window['name']}, already complete", True)
+            saveFile = productionXml
+            continue
+
+        drLogger.log_info(f"Umbrella window {windowIndex + 1}/{len(windows)}: {window['name']}", True)
+        saveFile = run_one_window(window=window,
+                                  collectiveVariables=collectiveVariables,
+                                  umbrellaInfo=umbrellaInfo,
+                                  config=config,
+                                  umbrellaDir=umbrellaDir,
+                                  prmtop=prmtop,
+                                  inpcrd=inpcrd,
+                                  platform=platform,
+                                  pdbFile=pdbFile,
+                                  saveFile=saveFile)
+
+    elapsed: float = time.time() - startTime
+    drLogger.log_info(f"Umbrella sampling finished in {elapsed / 60:.1f} min", True)
+
+    ## analysis
+    samples, sampledWindows = collect_window_samples(windows, collectiveVariables,
+                                                     umbrellaDir, referencePdb)
+    if len(samples) == 0:
+        drLogger.log_info("Umbrella analysis: no window trajectories found, no PMF computed", True)
+        return None
+
+    binsPerCV: int = int(umbrellaInfo.get("binsPerCV", 36))
+    result: Dict[str, Any] = compute_pmf(samples,
+                                         sampledWindows,
+                                         umbrellaInfo["temperature"],
+                                         binsPerCV=binsPerCV)
+
+    written: Dict[str, str] = write_pmf_outputs(result, umbrellaDir)
+
+    ## the diagnostics that decide whether the PMF can be believed
+    import numpy as np
+    overlap = result["overlap"]
+    neighbourOverlap = [overlap[i, i + 1] for i in range(len(sampledWindows) - 1)]
+    drLogger.log_info(
+        f"PMF written to {written['csv']}; "
+        f"empty bins {result['empty_bins']}/{result['pmf'].size}; "
+        f"min effective samples per window {int(np.min(result['n_effective']))}; "
+        f"median adjacent-window overlap {np.median(neighbourOverlap):.4f}", True)
+
+    return result

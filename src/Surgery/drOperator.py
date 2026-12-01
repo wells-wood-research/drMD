@@ -8,7 +8,7 @@ import openmm.app as app
 import openmm as openmm
 
 ## drMD LIBRARIES
-from Surgery import drPrep, drSim, drMeta, drFirstAid
+from Surgery import drPrep, drSim, drMeta, drFirstAid, drUmbrella
 from Triage import drConfigTriage
 from ExaminationRoom import drLogger
 
@@ -73,6 +73,8 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
     inpcrd: app.InpcrdFile = app.AmberInpcrdFile(inputCoords)
 
     # Loop over simulations
+    ## the state the umbrella stage (if any) starts from
+    finalSaveFile = None
     simulations = config["simulationInfo"]
     for i in range(len(simulations)):
         sim: dict = simulations[i]
@@ -92,6 +94,7 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
         if skipResumeSim == "skip":
             stepName: str = sim["stepName"]
             drLogger.log_info(f"Skipping {stepName} for run: {protName}", True)
+            finalSaveFile = saveFile
             continue
         if skipResumeSim == "resume":
             drLogger.log_info(f"Resuming {stepName} from checkpoint file for run: {protName}", True)
@@ -117,6 +120,19 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
             errorMessage = f"Error running simulation: {e}"
             drLogger.log_info(errorMessage, True)
             raise e
+
+        finalSaveFile = saveFile
+
+    ## umbrella sampling runs after the shared preparation steps, using their
+    ## final state as the seed for the first window
+    if config.get("umbrellaInfo", None):
+        drUmbrella.run_umbrella_sampling(config=config,
+                                         outDir=outDir,
+                                         prmtop=prmtop,
+                                         inpcrd=inpcrd,
+                                         platform=platform,
+                                         pdbFile=pdbFile,
+                                         seedSaveFile=finalSaveFile)
 
 
 ###########################################################################################
