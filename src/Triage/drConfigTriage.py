@@ -56,6 +56,8 @@ def validate_config(config: dict) -> FilePath:
 
     config, configDisorders["membraneInfo"], membraneInfoOk = check_membraneInfo(config)
 
+    config, configDisorders["umbrellaInfo"], umbrellaInfoOk = check_umbrellaInfo(config)
+
     config, configDisorders["simulationInfo"], simulationInfoOk = check_simulationInfo(config)
 
     configDisorders["aftercareInfo"], aftercareInfoOk  = check_aftercareInfo(config)
@@ -63,7 +65,7 @@ def validate_config(config: dict) -> FilePath:
     configDisorders["ligandInfo"], ligandInfoOk  = check_ligandInfo(config)
                 
 
-    allInfoOk = miscInfoOk * pathInfoOk * hardwareInfoOk * simulationInfoOk * aftercareInfoOk * ligandInfoOk * membraneInfoOk
+    allInfoOk = miscInfoOk * pathInfoOk * hardwareInfoOk * simulationInfoOk * aftercareInfoOk * ligandInfoOk * membraneInfoOk * umbrellaInfoOk
 
     ## TODO: write configDisorders to file in all cases
     if allInfoOk:
@@ -415,6 +417,162 @@ def get_membrane_default_simulation_info() -> list:
         {"stepName": "05_production_MD", "simulationType": "NPT", "duration": "10 ns", "timestep": "4 fs",
          "heavyProtons": True, "temperature": 300, "logInterval": "100 ps"},
     ]
+#########################################################################
+def check_umbrellaInfo(config: dict) -> Tuple[dict, dict, bool]:
+    """
+    Checks (optional) umbrellaInfo in config.
+
+    umbrellaInfo can be:
+        - absent / False  -> not an umbrella sampling run
+        - a dict          -> validated here
+
+    Every collective variable must name four atoms, because a torsion is
+    defined by exactly four. Note that only the COUNT can be checked: the four
+    atoms are taken in the order they are listed, so a transposed selection
+    silently restrains a different internal coordinate.
+    """
+    umbrellaInfo = config.get("umbrellaInfo", None)
+    if umbrellaInfo is None or umbrellaInfo is False:
+        config.pop("umbrellaInfo", None)
+        return config, {}, True
+    if not isinstance(umbrellaInfo, dict):
+        return config, {"umbrellaInfo": "umbrellaInfo must be a dictionary of options (see README)"}, False
+
+    disorders = {}
+    umbrellaInfoOk = True
+
+    ## temperature is needed to convert the MBAR result out of reduced units
+    temperature = umbrellaInfo.get("temperature", None)
+    if temperature is None:
+        disorders["temperature"] = "No temperature specified in umbrellaInfo"
+        umbrellaInfoOk = False
+    elif not isinstance(temperature, (int, float)) or temperature <= 0:
+        disorders["temperature"] = "temperature must be a positive number"
+        umbrellaInfoOk = False
+
+    ## collective variables
+    collectiveVariables = umbrellaInfo.get("collectiveVariables", None)
+    if collectiveVariables is None:
+        disorders["collectiveVariables"] = "No collectiveVariables specified in umbrellaInfo"
+        return config, disorders, False
+    if not isinstance(collectiveVariables, list) or len(collectiveVariables) == 0:
+        disorders["collectiveVariables"] = "collectiveVariables must be a non-empty list"
+        return config, disorders, False
+
+    disorders["collectiveVariables"] = {}
+    seenNames = set()
+    for cvIndex, cv in enumerate(collectiveVariables):
+        cvProblems = []
+        if not isinstance(cv, dict):
+            disorders["collectiveVariables"][f"cv_{cvIndex}"] = ["each collective variable must be a dictionary"]
+            umbrellaInfoOk = False
+            continue
+
+        ## name, used to tie windows to restraints and to label outputs
+        name = cv.get("name", None)
+        if name is None:
+            cvProblems.append("No name specified for collective variable")
+        elif not isinstance(name, str):
+            cvProblems.append("name must be a string")
+        elif name in seenNames:
+            cvProblems.append(f"duplicate collective variable name '{name}'")
+        else:
+            seenNames.add(name)
+
+        ## force constant, kJ/mol/rad^2 to match the torsion restraint
+        k = cv.get("k", None)
+        if k is None:
+            cvProblems.append("No force constant k specified for collective variable")
+        elif not isinstance(k, (int, float)) or k <= 0:
+            cvProblems.append("k must be a positive number, in kJ/mol/rad^2")
+
+        ## window grid
+        windows = cv.get("windows", None)
+        if windows is None:
+            cvProblems.append("No windows specified for collective variable")
+        elif not isinstance(windows, dict):
+            cvProblems.append("windows must be a dictionary with start, stop and spacing")
+        else:
+            for key in ["start", "stop", "spacing"]:
+                value = windows.get(key, None)
+                if value is None:
+                    cvProblems.append(f"windows must contain '{key}'")
+                elif not isinstance(value, (int, float)):
+                    cvProblems.append(f"windows['{key}'] must be a number, in degrees")
+            start, stop, spacing = windows.get("start"), windows.get("stop"), windows.get("spacing")
+            if all(isinstance(v, (int, float)) for v in [start, stop, spacing]):
+                if spacing <= 0:
+                    cvProblems.append("windows['spacing'] must be positive")
+                elif stop <= start:
+                    cvProblems.append("windows['stop'] must be greater than windows['start']")
+                elif stop - start > 360:
+                    cvProblems.append("windows must span at most 360 degrees for a torsion")
+                else:
+                    ## spacing has to divide the range, or the last window lands off grid
+                    nIntervals = (stop - start) / spacing
+                    if abs(nIntervals - round(nIntervals)) > 1e-6:
+                        cvProblems.append(
+                            f"windows['spacing'] ({spacing}) must divide the range "
+                            f"{start} to {stop} into a whole number of intervals")
+
+        ## selection: must resolve to exactly four atoms for a torsion
+        selection = cv.get("selection", None)
+        if selection is None:
+            cvProblems.append("No selection specified for collective variable")
+        elif not isinstance(selection, dict):
+            cvProblems.append("selection must be a dictionary")
+        else:
+            selectionProblems = check_selection({"selection": selection})
+            if selectionProblems:
+                cvProblems.extend(selectionProblems)
+            elif selection.get("keyword", None) == "custom":
+                customSelection = selection.get("customSelection", None)
+                if isinstance(customSelection, list) and len(customSelection) != 4:
+                    cvProblems.append(
+                        f"a torsion collective variable needs exactly four atoms, "
+                        f"got {len(customSelection)}. The four atoms are used in the "
+                        f"order listed and define the dihedral")
+
+        if cvProblems:
+            disorders["collectiveVariables"][f"cv_{cvIndex}"] = cvProblems
+            umbrellaInfoOk = False
+
+    ## per-window simulation stages
+    for stageName in ["windowEquilibration", "windowProduction"]:
+        stage = umbrellaInfo.get(stageName, None)
+        if stage is None:
+            disorders[stageName] = f"No {stageName} specified in umbrellaInfo"
+            umbrellaInfoOk = False
+            continue
+        if not isinstance(stage, dict):
+            disorders[stageName] = f"{stageName} must be a dictionary describing a simulation step"
+            umbrellaInfoOk = False
+            continue
+        stageProblems = []
+        simulationType = stage.get("simulationType", "NPT")
+        if str(simulationType).upper() not in ["NVT", "NPT"]:
+            stageProblems.append("simulationType must be NVT or NPT: an umbrella window is restrained MD")
+        for key in ["duration", "timestep", "temperature", "logInterval"]:
+            if stage.get(key, None) is None:
+                stageProblems.append(f"{stageName} must contain '{key}'")
+        if stageProblems:
+            disorders[stageName] = stageProblems
+            umbrellaInfoOk = False
+
+    ## optional trajectory to seed windows from
+    seedFrom = umbrellaInfo.get("seedFrom", None)
+    if seedFrom is not None and not isinstance(seedFrom, str):
+        disorders["seedFrom"] = "seedFrom must be a path to a trajectory, or null"
+        umbrellaInfoOk = False
+
+    ## drop empty disorder entries so the splash screen stays readable
+    if not disorders.get("collectiveVariables"):
+        disorders.pop("collectiveVariables", None)
+
+    config["umbrellaInfo"] = umbrellaInfo
+    return config, disorders, umbrellaInfoOk
+
+
 #########################################################################
 def check_membraneInfo(config: dict) -> Tuple[dict, dict, bool]:
     """

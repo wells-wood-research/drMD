@@ -1,0 +1,188 @@
+#########################################################################
+#       PRESCRIPTION DESCRIPTION:
+#   Umbrella sampling of the phi and psi backbone torsions of alanine dipeptide,
+#   reconstructing a two dimensional potential of mean force with MBAR.
+#
+#   This is the umbrella sampling counterpart to Worked_Example_5_config.yaml,
+#   which explores the same two torsions by metadynamics. Running both on the
+#   same system is deliberate: the metadynamics free energy landscape is an
+#   independent estimate of the same surface, so the two should agree. If they
+#   do not, something is wrong with the window spacing, the force constant, or
+#   the sampling time, and the metadynamics result is the one to trust first.
+#
+#   HOW THE RUN IS STRUCTURED
+#     Steps 01 to 05 below prepare and equilibrate the solvated system ONCE.
+#     This is shared by every window. Preparing each window from scratch would
+#     give every window a different box size and water count, which would make
+#     the windows non-comparable.
+#
+#     umbrellaInfo then defines a grid of windows over phi and psi. Each window
+#     is an ordinary NPT simulation with two torsion restraints, equilibrated
+#     separately before its production run, and the windows run one after
+#     another. No scheduler is involved.
+#
+#   CHOOSING k AND THE WINDOW SPACING
+#     Neighbouring windows must overlap or MBAR cannot connect them. The width
+#     of a window is set by the thermal fluctuation of the restrained torsion,
+#
+#         sigma = sqrt(RT / k)
+#
+#     At 300 K, RT = 2.494 kJ/mol, so k = 100 kJ/mol/rad^2 gives
+#     sigma = 0.158 rad = 9.0 degrees. With windows spaced 15 degrees apart,
+#     neighbouring distributions overlap comfortably. If you widen the spacing,
+#     raise k in proportion to 1/spacing^2, and check the overlap matrix that
+#     the PMF step reports rather than assuming it worked.
+#
+#   COST
+#     A full turn at 15 degree spacing is 24 centres per torsion, so the two
+#     dimensional grid below is 24 x 24 = 576 windows. At the production length
+#     set here that is a long run. To validate the machinery first, comment out
+#     the psi collective variable: phi alone is 24 windows, and its PMF can be
+#     checked against the phi marginal of the metadynamics landscape.
+#########################################################################
+pathInfo:
+  ## EDIT THESE: absolute paths to the directory holding alanine_dipeptide.pdb,
+  ## and to wherever you want the outputs written
+  inputDir: /path/to/drMD/alanine_dipeptide
+  outputDir: /path/to/drMD/alanine_dipeptide/umbrella_outputs
+
+########################################################################
+hardwareInfo:
+  ## windows run sequentially, so parallelCPU applies only to the shared
+  ## preparation stage
+  parallelCPU: 1
+  platform: CUDA
+  subprocessCpus: 1
+
+########################################################################
+miscInfo:
+  pH: 7.4
+  firstAidMaxRetries: 10
+  boxGeometry: cubic
+  writeMyMethodsSection: True
+  skipPdbTriage: True
+  trajectorySelections:
+  - selection:
+      keyword: protein
+  - selection:
+      keyword: water
+
+########################################################################
+equilibriationRestraints: &equilibriationRestraints
+    - restraintType: position
+      parameters:
+        k: 1000
+      selection:
+        keyword: protein
+
+########################################################################
+## The four atoms of each torsion, in the order that DEFINES the dihedral.
+## Order matters and is not validated beyond the count, so check it: phi is
+## C(i-1)-N(i)-CA(i)-C(i) and psi is N(i)-CA(i)-C(i)-N(i+1). Transposing two
+## atoms silently restrains a different internal coordinate.
+phiSelection: &phiSelection
+  keyword: custom
+  customSelection:
+    - {CHAIN_ID: A, RES_NAME: ACE, RES_ID: 1, ATOM_NAME: C}
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: N}
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: CA}
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: C}
+
+psiSelection: &psiSelection
+  keyword: custom
+  customSelection:
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: N}
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: CA}
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: C}
+    - {CHAIN_ID: A, RES_NAME: NME, RES_ID: 3, ATOM_NAME: N}
+
+########################################################################
+## SHARED PREPARATION
+## Run once. The final step's output is the starting point for every window.
+simulationInfo:
+  - stepName: 01_energy_minimisation
+    simulationType: EM
+    temperature: 300
+    maxIterations: -1
+
+  - stepName: 02_NVT_pre-equilibriation
+    simulationType: NVT
+    duration: 100 ps
+    timestep: 4 fs
+    heavyProtons: True
+    temperature: 300
+    logInterval: 1 ps
+    restraintInfo: *equilibriationRestraints
+
+  - stepName: 03_NPT_pre-equilibriation
+    simulationType: NPT
+    duration: 100 ps
+    timestep: 4 fs
+    heavyProtons: True
+    temperature: 300
+    logInterval: 1 ps
+    restraintInfo: *equilibriationRestraints
+
+  - stepName: 04_NpT_slowTimeStep
+    simulationType: NpT
+    duration: 10 ps
+    timestep: 0.5 fs
+    temperature: 300
+    logInterval: 1 ps
+
+  - stepName: 05_Equilibriation
+    simulationType: NpT
+    duration: 1 ns
+    timestep: 4 fs
+    heavyProtons: True
+    temperature: 300
+    logInterval: 100 ps
+
+########################################################################
+## UMBRELLA SAMPLING
+umbrellaInfo:
+  ## used to convert the MBAR result from reduced units into kJ/mol, and must
+  ## match the temperature of the window simulations below
+  temperature: 300
+
+  collectiveVariables:
+    - name: phi
+      selection: *phiSelection
+      k: 100                                    # kJ/mol/rad^2
+      windows: {start: -180, stop: 180, spacing: 15}
+
+    - name: psi
+      selection: *psiSelection
+      k: 100                                    # kJ/mol/rad^2
+      windows: {start: -180, stop: 180, spacing: 15}
+
+  ## Each window is seeded from the frame of this trajectory whose collective
+  ## variables are closest to the window centre, then equilibrated under its own
+  ## restraints. Seeding from a trajectory that already covers the landscape is
+  ## far cheaper than steering into each window, and the frames are already
+  ## equilibrated in bulk solvent.
+  ##
+  ## Set to the metadynamics production trajectory if you have run
+  ## Worked_Example_5_config.yaml. If omitted, every window is seeded from the
+  ## end of step 05 instead, which is fine for a small system but leaves distant
+  ## windows to be dragged into place during their equilibration.
+  seedFrom: null
+
+  ## Per-window restrained equilibration. Discarded from the analysis.
+  windowEquilibration:
+    simulationType: NPT
+    duration: 100 ps
+    timestep: 2 fs
+    temperature: 300
+    logInterval: 10 ps
+
+  ## Per-window production. Every frame contributes a sample of the collective
+  ## variables, so logInterval sets the sampling density that MBAR sees. Writing
+  ## too sparsely wastes the run; writing too densely just produces correlated
+  ## samples, which the analysis subsamples away anyway.
+  windowProduction:
+    simulationType: NPT
+    duration: 1 ns
+    timestep: 2 fs
+    temperature: 300
+    logInterval: 1 ps
