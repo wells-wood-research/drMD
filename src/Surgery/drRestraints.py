@@ -74,9 +74,6 @@ def restraints_handler(
             ## add a centroid bond distance restraint
             elif restraint["restraintType"] == "centroid_bond":
                 system: openmm.System = create_centroid_bond_restraint(system, selection, parameters, kNumber, pdbFile)
-            ## add a torsion flat bottom restraint
-            elif restraint["restraintType"] == "torsion_flat_bottom":
-                system: openmm.System = create_flat_bottom_torsion_restraint(system, selection, parameters, kNumber, pdbFile)
             ## increment kNumber
             kNumber += 1
 
@@ -407,69 +404,6 @@ def create_centroid_bond_restraint(system: openmm.System,
     # Add the force to the system
     system.addForce(centroidForce)
 
-    return system
-
-###########################################################################################
-def create_flat_bottom_torsion_restraint(system: openmm.System, selection: list, parameters: dict, kNumber: float, pdbFile: FilePath) -> openmm.System:
-    """
-    Creates a flat bottom torsion restraint between four atoms for a given system.
-
-    Parameters:
-        system (openmm.System): The system to add the torsion restraint to.
-        selection (str): The selection string specifying the atoms to be restrained.
-        parameters (dict): The parameters dictionary containing the force constant, target torsion angle.
-        kNumber (float): The number used to identify the force constant parameter.
-        pdbFile (str): The path to the PDB file.
-
-    Returns:
-        openmm.System: The system with the torsion restraint added.
-    """
-
-    ## create the flat bottom torsion restraint object
-    ##
-    ## E = 0.5 * k * max(0, dtheta - phi_cutoff)^2
-    ## where dtheta is the deviation from phi0 wrapped into [-pi, pi]. The potential
-    ## is exactly zero within +/- phi_cutoff of phi0 and harmonic outside it, which
-    ## makes k a torsional force constant in kJ mol^-1 rad^-2, the same units used by
-    ## the plain torsion restraint and by create_angle_restraint.
-    ##
-    ## The previous form was max(-0.5*k*cos(theta-phi0), -0.5*k*cos(phi_cutoff)),
-    ## which multiplied a dimensionless cosine and so required k to be an ENERGY in
-    ## kJ mol^-1. That was self-consistent but meant the config key "k" denoted two
-    ## different physical quantities depending on restraint type. It also placed the
-    ## flat region at a non-zero offset of -0.5*k*cos(phi_cutoff) and rose only as a
-    ## cosine outside the well, saturating at +0.5*k.
-    torsionRestraint: openmm.CustomTorsionForce = openmm.CustomTorsionForce(
-        f"0.5*k{str(kNumber)}*dev^2;"
-        " dev = max(0, dtheta - phi_cutoff);"
-        " dtheta = min(dphi, 2*pi-dphi);"
-        " dphi = abs(theta-phi0);"
-        " pi = 3.1415926535"
-    )
-    
-    ## Add parameters: k for force constant, phi0 for desired torsion angle, phi_cutoff for flat bottom
-    torsionRestraint.addPerTorsionParameter(f"k{str(kNumber)}")
-    torsionRestraint.addPerTorsionParameter("phi0")
-    torsionRestraint.addPerTorsionParameter("phi_cutoff")
-    
-    ## Add force to system
-    system.addForce(torsionRestraint)
-    
-    ## Get indices of the four atoms to be restrained
-    restraintTorsionAtoms: list = drSelector.get_atom_indexes(selection, pdbFile)
-    if len(restraintTorsionAtoms) != 4:
-        raise ValueError("Expected exactly four atom indices for a torsion restraint.")
-    
-    ## Get target torsion angle from parameters (in radians)
-    kForceConstant: unit.Quantity = parameters.get("k", 1000) * unit.kilojoules_per_mole / unit.radians**2  # Default k value if not specified
-    targetTorsion_degrees: float = parameters["phi0"] * unit.degrees
-    targetTorsion_cutoff: float = parameters["phi_cutoff"] * unit.degrees
-    
-    ## Add the atom quartet and settings to the torsion restraint
-    torsionRestraint.addTorsion(restraintTorsionAtoms[0], restraintTorsionAtoms[1],
-                                restraintTorsionAtoms[2], restraintTorsionAtoms[3],
-                                [kForceConstant, targetTorsion_degrees, targetTorsion_cutoff])
-    
     return system
 
 ###########################################################################################

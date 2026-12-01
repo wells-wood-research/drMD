@@ -649,10 +649,9 @@ Within the parameters dictionary, all restraint types require the following para
 | `centroid_bond` | `0.5 * k * (d_centroid - r0)^2` | kJ/mol A^-2 |
 | `angle` | `0.5 * k * (theta - theta0)^2` | kJ/mol rad^-2 |
 | `torsion` | `0.5 * k * dphi^2` | kJ/mol rad^-2 |
-| `torsion_flat_bottom` | `0.5 * k * max(0, dphi - phi_cutoff)^2` | kJ/mol rad^-2 |
 | `pulling` | `k * (d_centroid - r0)` | kJ/mol A^-1 |
 
-For `torsion` and `torsion_flat_bottom`, `dphi` is the deviation from `phi0` wrapped into [-180, 180] degrees, so the potential is continuous across the +/-180 degree boundary.
+For `torsion`, `dphi` is the deviation from `phi0` wrapped into [-180, 180] degrees, so the potential is continuous across the +/-180 degree boundary.
 
 Note that `pulling` is linear in distance, so its `k` is the **magnitude of the applied force**, not a spring constant. Note also that `position` has no factor of 0.5, so for the same `k` it is twice as stiff as a `distance` restraint.
 
