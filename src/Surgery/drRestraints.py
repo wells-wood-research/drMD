@@ -158,8 +158,13 @@ def create_position_restraint(
     ## create a position restraint object, add parameters
     positionRestraint = openmm.CustomExternalForce(f"k{str(kNumber)}*periodicdistance(x, y, z, x0, y0, z0)^2")
 
-    kForceConstant: float =  parameters["k"] * unit.kilojoules_per_mole / unit.angstroms**2
-    positionRestraint.addGlobalParameter(f"k{str(kNumber)}", kForceConstant* unit.kilojoules_per_mole / unit.nanometer**2)
+    ## k is given in the config in kJ mol^-1 A^-2. Passing it as a Quantity is enough:
+    ## OpenMM converts to its own md unit system (kJ mol^-1 nm^-2) when the parameter
+    ## is set. Multiplying by a second unit here produced a quantity in
+    ## kJ^2 mol^-2 A^-4, which is dimensionally meaningless; it happened to strip to
+    ## the right number, but only by coincidence.
+    kForceConstant: unit.Quantity = parameters["k"] * unit.kilojoules_per_mole / unit.angstroms**2
+    positionRestraint.addGlobalParameter(f"k{str(kNumber)}", kForceConstant)
     positionRestraint.addPerParticleParameter("x0")
     positionRestraint.addPerParticleParameter("y0")
     positionRestraint.addPerParticleParameter("z0")
@@ -329,8 +334,13 @@ def create_centroid_pull_force(system: openmm.System,
     """
 
     # Create a CustomCentroidBondForce
-    # Potential is linear in distance offset: k * (r - r0)
-    pullForce = openmm.CustomCentroidBondForce(2, f"0.5* k{str(kNumber)} * (distance(g1,g2) - r0)")
+    # Potential is linear in distance offset: k * (r - r0), so k is a FORCE, not a
+    # spring constant, and carries units of kJ mol^-1 A^-1. It was previously given
+    # kJ mol^-1 A^-2, which made the energy dimensionally inconsistent and left the
+    # applied force 10x larger than the config value implied. The leading 0.5 has
+    # also been dropped: it is meaningless for a linear term and only obscured the
+    # fact that k is exactly the magnitude of the applied force.
+    pullForce = openmm.CustomCentroidBondForce(2, f"k{str(kNumber)} * (distance(g1,g2) - r0)")
     pullForce.addPerBondParameter(f"k{str(kNumber)}")  
     pullForce.addPerBondParameter("r0")                
 
@@ -342,8 +352,8 @@ def create_centroid_pull_force(system: openmm.System,
     pullForce._group_atoms = groups
 
     # Parameters
-    kForceConstant: float = parameters["k"] * unit.kilojoules_per_mole / unit.angstroms**2
-    targetDistance: float = parameters["r0"] * unit.angstroms 
+    kForceConstant: unit.Quantity = parameters["k"] * unit.kilojoules_per_mole / unit.angstroms
+    targetDistance: unit.Quantity = parameters["r0"] * unit.angstroms
 
     # Add bond between the two centroids
     pullForce.addBond([0, 1], [kForceConstant, targetDistance])
@@ -387,9 +397,9 @@ def create_centroid_bond_restraint(system: openmm.System,
     # Attach the groups as a hidden attribute for logging
     centroidForce._group_atoms = groups
 
-    # Parameters
-    kForceConstant: float = parameters["k"] * unit.kilojoules_per_mole / unit.angstroms**2
-    targetDistance: float = parameters["r0"] * unit.angstroms 
+    # Parameters: k in kJ mol^-1 A^-2, converted by OpenMM to kJ mol^-1 nm^-2
+    kForceConstant: unit.Quantity = parameters["k"] * unit.kilojoules_per_mole / unit.angstroms**2
+    targetDistance: unit.Quantity = parameters["r0"] * unit.angstroms
 
     # Add bond between the two centroids
     centroidForce.addBond([0, 1], [kForceConstant, targetDistance])
@@ -415,8 +425,27 @@ def create_flat_bottom_torsion_restraint(system: openmm.System, selection: list,
         openmm.System: The system with the torsion restraint added.
     """
 
-    ## create the flat bottom torsion restraint object  
-    torsionRestraint: openmm.CustomTorsionForce = openmm.CustomTorsionForce('select({},{},{})'.format(f'step(-0.5 * k{str(kNumber)} * cos(theta-phi0)-(-0.5 * k{str(kNumber)} * cos(phi_cutoff)))', f'-0.5 * k{str(kNumber)} * cos(theta-phi0)', f'-0.5 * k{str(kNumber)} * cos(phi_cutoff)'))
+    ## create the flat bottom torsion restraint object
+    ##
+    ## E = 0.5 * k * max(0, dtheta - phi_cutoff)^2
+    ## where dtheta is the deviation from phi0 wrapped into [-pi, pi]. The potential
+    ## is exactly zero within +/- phi_cutoff of phi0 and harmonic outside it, which
+    ## makes k a torsional force constant in kJ mol^-1 rad^-2, the same units used by
+    ## the plain torsion restraint and by create_angle_restraint.
+    ##
+    ## The previous form was max(-0.5*k*cos(theta-phi0), -0.5*k*cos(phi_cutoff)),
+    ## which multiplied a dimensionless cosine and so required k to be an ENERGY in
+    ## kJ mol^-1. That was self-consistent but meant the config key "k" denoted two
+    ## different physical quantities depending on restraint type. It also placed the
+    ## flat region at a non-zero offset of -0.5*k*cos(phi_cutoff) and rose only as a
+    ## cosine outside the well, saturating at +0.5*k.
+    torsionRestraint: openmm.CustomTorsionForce = openmm.CustomTorsionForce(
+        f"0.5*k{str(kNumber)}*dev^2;"
+        " dev = max(0, dtheta - phi_cutoff);"
+        " dtheta = min(dphi, 2*pi-dphi);"
+        " dphi = abs(theta-phi0);"
+        " pi = 3.1415926535"
+    )
     
     ## Add parameters: k for force constant, phi0 for desired torsion angle, phi_cutoff for flat bottom
     torsionRestraint.addPerTorsionParameter(f"k{str(kNumber)}")
@@ -432,7 +461,7 @@ def create_flat_bottom_torsion_restraint(system: openmm.System, selection: list,
         raise ValueError("Expected exactly four atom indices for a torsion restraint.")
     
     ## Get target torsion angle from parameters (in radians)
-    kForceConstant: float = parameters.get("k", 1000) * unit.kilojoules_per_mole  # Default k value if not specified
+    kForceConstant: unit.Quantity = parameters.get("k", 1000) * unit.kilojoules_per_mole / unit.radians**2  # Default k value if not specified
     targetTorsion_degrees: float = parameters["phi0"] * unit.degrees
     targetTorsion_cutoff: float = parameters["phi_cutoff"] * unit.degrees
     
