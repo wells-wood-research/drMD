@@ -36,6 +36,11 @@ dependencies = [
     "scikit-learn",
     "mdtraj",
     "mdanalysis",
+    ## MBAR free energy estimation for umbrella sampling (PMF reconstruction).
+    ## Major version pinned: the pymbar 3 -> 4 transition changed the MBAR API.
+    ## 4.0.3 needs only numpy>=1.12 and scipy, so it is compatible with the
+    ## numpy<2 pin above; it pulls in numexpr. JAX is optional and not required.
+    "pymbar>=4,<5",
     "pdbutils",
     "pdb2pqr",
     "propka",
