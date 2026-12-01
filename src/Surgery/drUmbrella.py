@@ -201,3 +201,188 @@ def write_manifest(windows: List[Dict], umbrellaInfo: Dict, outDir: str) -> str:
         json.dump(manifest, f, indent=2)
 
     return manifestFile
+
+
+######################################################################################################
+def compute_cv_timeseries(trajectoryFile: FilePath,
+                          topologyFile: FilePath,
+                          collectiveVariables: List[Dict],
+                          pdbFile: FilePath) -> "np.ndarray":
+    """
+    Read one window's trajectory and return its collective variables per frame.
+
+    The atom indexes come from drSelector, the same code that placed the
+    restraints, so the dihedral measured here is by construction the dihedral
+    that was biased. Recomputing the selection independently would risk the two
+    disagreeing.
+
+    Parameters:
+        trajectoryFile (FilePath): the window's trajectory
+        topologyFile (FilePath): topology for the trajectory
+        collectiveVariables (List[Dict]): validated collectiveVariables block
+        pdbFile (FilePath): pdb used for atom selection
+
+    Returns:
+        np.ndarray: shape (nFrames, nCollectiveVariables), in DEGREES
+    """
+    import numpy as np
+    import mdtraj
+    from UtilitiesCloset import drSelector
+
+    traj = mdtraj.load(trajectoryFile, top=topologyFile)
+
+    atomQuartets: List[List[int]] = []
+    for cv in collectiveVariables:
+        indexes = drSelector.get_atom_indexes(cv["selection"], pdbFile)
+        if len(indexes) != 4:
+            raise ValueError(
+                f"collective variable '{cv['name']}' selected {len(indexes)} atoms, "
+                f"a torsion needs exactly four")
+        atomQuartets.append(indexes)
+
+    ## mdtraj returns radians in [-pi, pi]
+    dihedrals = mdtraj.compute_dihedrals(traj, np.array(atomQuartets))
+
+    return np.degrees(dihedrals)
+
+
+######################################################################################################
+def build_reduced_potentials(samples: List["np.ndarray"],
+                             windows: List[Dict],
+                             temperature: float) -> Tuple["np.ndarray", "np.ndarray", "np.ndarray"]:
+    """
+    Build the MBAR reduced potential matrix.
+
+    u_kn[k, n] is the bias energy that window k would apply to sample n,
+    divided by RT. The unbiased potential is common to every window and cancels
+    in MBAR, so only the bias appears here.
+
+    The deviation MUST be wrapped. OpenMM reports dihedrals in [-180, 180], so
+    without wrapping a sample at -179 evaluated against a window centred on
+    +170 would be scored as a 349 degree deviation and receive an enormous
+    spurious bias, which silently corrupts the PMF near the periodic boundary.
+    This mirrors create_torsion_restraint exactly.
+
+    Parameters:
+        samples (List[np.ndarray]): per window, shape (nFrames, nCVs), degrees
+        windows (List[Dict]): the manifest's window list, same order as samples
+        temperature (float): in kelvin
+
+    Returns:
+        (u_kn, N_k, x_n) where x_n is the pooled samples, shape (nTotal, nCVs)
+    """
+    import numpy as np
+
+    GAS_CONSTANT = 0.00831446261815324          # kJ/mol/K
+    RT: float = GAS_CONSTANT * temperature
+
+    N_k = np.array([len(s) for s in samples])
+    x_n = np.concatenate(samples, axis=0)        # (nTotal, nCVs), degrees
+
+    nWindows: int = len(windows)
+    u_kn = np.zeros((nWindows, x_n.shape[0]))
+
+    for k, window in enumerate(windows):
+        biasEnergy = np.zeros(x_n.shape[0])      # kJ/mol
+        for cvIndex, restraint in enumerate(window["restraints"]):
+            ## wrapped deviation, degrees -> radians
+            deviation = np.radians(
+                (x_n[:, cvIndex] - restraint["centre"] + 180.0) % 360.0 - 180.0
+            )
+            biasEnergy += 0.5 * restraint["k"] * deviation**2
+        u_kn[k] = biasEnergy / RT
+
+    return u_kn, N_k, x_n
+
+
+######################################################################################################
+def compute_pmf(samples: List["np.ndarray"],
+                windows: List[Dict],
+                temperature: float,
+                binsPerCV: int = 36,
+                subsample: bool = True) -> Dict[str, Any]:
+    """
+    Reconstruct the potential of mean force from the window samples with MBAR.
+
+    Works for any number of collective variables: the histogram is built over
+    the full cartesian grid, so one variable gives a curve and two give a
+    surface with no change to this code.
+
+    Parameters:
+        samples (List[np.ndarray]): per window, shape (nFrames, nCVs), degrees
+        windows (List[Dict]): the manifest's window list
+        temperature (float): in kelvin
+        binsPerCV (int): histogram bins along each collective variable
+        subsample (bool): decorrelate each window before use. Correlated
+                          samples do not add information and make MBAR
+                          overconfident about its uncertainties.
+
+    Returns:
+        Dict with "pmf" (kJ/mol, nan where unsampled), "bin_centres" per CV,
+        "overlap" (the MBAR overlap matrix) and "n_effective".
+    """
+    import numpy as np
+    from pymbar import MBAR, FES
+    from pymbar import timeseries
+
+    GAS_CONSTANT = 0.00831446261815324
+    RT: float = GAS_CONSTANT * temperature
+    nCVs: int = samples[0].shape[1]
+
+    ## decorrelate each window independently
+    if subsample:
+        decorrelated = []
+        for s in samples:
+            ## use the first CV to estimate the correlation time
+            keep = timeseries.subsample_correlated_data(s[:, 0])
+            decorrelated.append(s[keep])
+        samples = decorrelated
+
+    u_kn, N_k, x_n = build_reduced_potentials(samples, windows, temperature)
+
+    mbar = MBAR(u_kn, N_k)
+    overlap = mbar.compute_overlap()["matrix"]
+
+    ## histogram over the full periodic range of every collective variable
+    binEdges = [np.linspace(-180.0, 180.0, binsPerCV + 1) for _ in range(nCVs)]
+    binCentres = [0.5 * (e[1:] + e[:-1]) for e in binEdges]
+
+    fes = FES(u_kn, N_k)
+    u_n = np.zeros(x_n.shape[0])                 # unbiased state
+    fes.generate_fes(u_n, x_n if nCVs > 1 else x_n[:, 0],
+                     fes_type="histogram",
+                     histogram_parameters={"bin_edges": binEdges if nCVs > 1 else binEdges[0]})
+
+    ## Only bins that actually contain samples can be evaluated. A histogram FES
+    ## has no value for an empty bin, and asking for one raises a bare KeyError
+    ## from inside pymbar rather than anything diagnosable. Empty bins are real
+    ## information: they mean the windows left a gap, usually because k is too
+    ## soft to hold the restraint against the underlying potential. They are
+    ## reported as nan rather than silently interpolated over.
+    occupancy, _ = np.histogramdd(x_n, bins=binEdges)
+    occupied = occupancy > 0
+
+    if nCVs == 1:
+        allCentres = binCentres[0]
+        grid = allCentres[occupied]
+    else:
+        mesh = np.meshgrid(*binCentres, indexing="ij")
+        allCentres = np.stack([m.ravel() for m in mesh], axis=-1)
+        grid = allCentres[occupied.ravel()]
+
+    pmf = np.full(occupancy.shape, np.nan)
+    if grid.shape[0] > 0:
+        result = fes.get_fes(grid, reference_point="from-lowest")
+        pmf[occupied] = result["f_i"] * RT        # reduced units -> kJ/mol
+
+    emptyBins = int((~occupied).sum())
+
+    return {
+        "pmf": pmf,
+        "bin_centres": binCentres,
+        "overlap": overlap,
+        "n_effective": N_k,
+        "temperature": temperature,
+        "empty_bins": emptyBins,
+        "occupancy": occupancy,
+    }

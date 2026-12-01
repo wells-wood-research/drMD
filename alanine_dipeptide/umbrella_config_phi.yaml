@@ -1,0 +1,147 @@
+#########################################################################
+#       MINIMAL UMBRELLA SAMPLING EXAMPLE
+#
+#   Umbrella sampling of the phi backbone torsion of alanine dipeptide,
+#   reconstructing a one dimensional PMF with MBAR. 24 windows.
+#
+#   This is the smallest config that does real umbrella sampling. Every step
+#   below earns its place; see WHAT WAS LEFT OUT at the bottom for the steps
+#   that a generic drMD prescription would include and why they are not here.
+#
+#   Once this reproduces the phi marginal of the metadynamics landscape from
+#   Worked_Example_5_config.yaml, add the psi collective variable back (see
+#   umbrella_config.yaml) for the 2D surface. Nothing else changes: window
+#   expansion takes the cartesian product of however many collective variables
+#   it is given, and the PMF code is dimension agnostic.
+#
+#   CHOOSING k AND THE SPACING
+#     Neighbouring windows must overlap or MBAR cannot connect them:
+#         sigma = sqrt(RT / k)
+#     At 300 K, RT = 2.494 kJ/mol, so k = 100 kJ/mol/rad^2 gives sigma = 9.0
+#     degrees, which overlaps comfortably at 15 degree spacing. Widen the
+#     spacing and k must rise as 1/spacing^2. Do not guess: the PMF step
+#     reports the neighbour overlap, so check it.
+#########################################################################
+pathInfo:
+  ## EDIT THESE
+  inputDir: /path/to/drMD/alanine_dipeptide
+  outputDir: /path/to/drMD/alanine_dipeptide/umbrella_outputs_phi
+
+########################################################################
+hardwareInfo:
+  ## windows run sequentially; this applies only to the shared preparation
+  parallelCPU: 1
+  platform: CUDA
+  subprocessCpus: 1
+
+########################################################################
+miscInfo:
+  pH: 7.4
+  firstAidMaxRetries: 10
+  boxGeometry: cubic
+  skipPdbTriage: True
+  trajectorySelections:
+  - selection:
+      keyword: protein
+
+########################################################################
+## The four atoms, in the order that DEFINES the dihedral:
+## phi is C(i-1) - N(i) - CA(i) - C(i). Only the atom COUNT is validated, so a
+## transposed selection silently restrains a different internal coordinate.
+phiSelection: &phiSelection
+  keyword: custom
+  customSelection:
+    - {CHAIN_ID: A, RES_NAME: ACE, RES_ID: 1, ATOM_NAME: C}
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: N}
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: CA}
+    - {CHAIN_ID: A, RES_NAME: ALA, RES_ID: 2, ATOM_NAME: C}
+
+########################################################################
+## SHARED PREPARATION -- run once, then every window starts from it.
+simulationInfo:
+
+  ## Required. Solvation leaves clashes; without minimisation the first
+  ## dynamics step can fail outright.
+  - stepName: 01_energy_minimisation
+    simulationType: EM
+    temperature: 300
+    maxIterations: -1
+
+  ## Required if solvated. Lets the water relax around the solute and the box
+  ## density settle. Position restraints hold the peptide still meanwhile,
+  ## because it is the solvent being equilibrated here, not the peptide.
+  - stepName: 02_NPT_equilibriation
+    simulationType: NPT
+    duration: 100 ps
+    timestep: 2 fs
+    temperature: 300
+    logInterval: 10 ps
+    restraintInfo:
+      - restraintType: position
+        parameters:
+          k: 1000
+        selection:
+          keyword: protein
+
+########################################################################
+## UMBRELLA SAMPLING
+umbrellaInfo:
+  temperature: 300
+
+  collectiveVariables:
+    - name: phi
+      selection: *phiSelection
+      k: 100                                    # kJ/mol/rad^2
+      windows: {start: -180, stop: 180, spacing: 15}
+
+  ## Optional. Each window is seeded from the frame of this trajectory whose
+  ## collective variables are closest to that window's centre. Without it,
+  ## windows are chained: each starts from the previous window's final frame,
+  ## which works for a 1D scan because neighbouring windows are 15 degrees
+  ## apart. For 2D, seeding from a trajectory that already covers the surface
+  ## (the metadynamics production run) is much better than chaining.
+  seedFrom: null
+
+  ## Required. The window has to reach its restrained basin before sampling
+  ## starts, or the first frames record the approach rather than the
+  ## equilibrium distribution. Discarded from the analysis.
+  windowEquilibration:
+    simulationType: NPT
+    duration: 50 ps
+    timestep: 2 fs
+    temperature: 300
+    logInterval: 10 ps
+
+  ## Required. Every frame is a sample of the collective variables, so
+  ## logInterval sets the density MBAR sees. Writing too densely just produces
+  ## correlated frames, which the analysis subsamples away anyway.
+  windowProduction:
+    simulationType: NPT
+    duration: 500 ps
+    timestep: 2 fs
+    temperature: 300
+    logInterval: 0.5 ps
+
+#########################################################################
+#   WHAT WAS LEFT OUT, AND WHEN YOU WOULD WANT IT BACK
+#
+#   * A separate NVT stage before the NPT one. The generic prescription runs
+#     NVT then NPT so temperature settles before volume does. For a small,
+#     well behaved solvated system one NPT stage is enough. Put NVT back if
+#     the box is large, the system is membrane bound, or step 02 is unstable.
+#
+#   * A slow timestep stage at 0.5 fs. That exists to absorb the shock of
+#     REMOVING position restraints. Here the restraints are never removed:
+#     the position restraints of step 02 hand over directly to the torsion
+#     restraints of the windows, so there is no shock to absorb.
+#
+#   * A long unrestrained equilibration before production. For plain MD this
+#     is essential. For umbrella sampling it is close to counterproductive:
+#     an unrestrained run drifts into whichever basin it likes, and every
+#     window then has to be dragged back out to its own centre. The per window
+#     restrained equilibration above does the equilibration that matters.
+#
+#   * Water and ion selections in trajectorySelections. Dropped to keep the
+#     trajectories small, since only the peptide dihedral is analysed. Add
+#     them back if you want to inspect solvation.
+#########################################################################
