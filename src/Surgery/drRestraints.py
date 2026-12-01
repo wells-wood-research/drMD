@@ -187,7 +187,7 @@ def get_atom_groups(selections: List[Dict], pdbFile: str) -> List[List[int]]:
     return groups
 
 ###########################################################################################
-def create_distance_restraint(system: openmm.System, selection: list, parameters: Dict, kNumber: float, pdbFile: FilePath) -> openmm.System:
+def create_distance_restraint(system: openmm.System, selection: list, parameters: Dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
     """
     Creates a distance restraint between two atoms for a given system.
 
@@ -195,7 +195,7 @@ def create_distance_restraint(system: openmm.System, selection: list, parameters
         system (openmm.System): The system to add the position restraint to.
         inpcrd (Inpcrd): The Inpcrd object containing the positions of the atoms.
         selection (list): The selection string specifying the atoms to be restrained.
-        kNumber (float): The number used to identify the force constant parameter.
+        kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
 
     Returns:
@@ -225,7 +225,7 @@ def create_distance_restraint(system: openmm.System, selection: list, parameters
 
     return system
 ###########################################################################################
-def create_angle_restraint(system: openmm.System, selection: list, parameters: Dict, kNumber: float, pdbFile: FilePath) -> openmm.System:
+def create_angle_restraint(system: openmm.System, selection: list, parameters: Dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
     """
     Creates an angle restraint between three atoms for a given system.
 
@@ -233,7 +233,7 @@ def create_angle_restraint(system: openmm.System, selection: list, parameters: D
         system (openmm.System): The system to add the angle restraint to.
         selection (str): The selection string specifying the atoms to be restrained.
         parameters (dict): The parameters dictionary containing the force constant and target angle.
-        kNumber (float): The number used to identify the force constant parameter.
+        kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
 
     Returns:
@@ -268,7 +268,7 @@ def create_angle_restraint(system: openmm.System, selection: list, parameters: D
 
     return system
 ###########################################################################################
-def create_torsion_restraint(system: openmm.System, selection: list, parameters: dict, kNumber: float, pdbFile: FilePath) -> openmm.System:
+def create_torsion_restraint(system: openmm.System, selection: list, parameters: dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
     """
     Creates a torsion restraint between four atoms for a given system.
 
@@ -276,7 +276,7 @@ def create_torsion_restraint(system: openmm.System, selection: list, parameters:
         system (openmm.System): The system to add the torsion restraint to.
         selection (str): The selection string specifying the atoms to be restrained.
         parameters (dict): The parameters dictionary containing the force constant and target torsion angle.
-        kNumber (float): The number used to identify the force constant parameter.
+        kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
 
     Returns:
@@ -313,7 +313,7 @@ def create_torsion_restraint(system: openmm.System, selection: list, parameters:
 def create_centroid_pull_force(system: openmm.System,
                                selection: Dict,
                                parameters: Dict,
-                               kNumber: float,
+                               kNumber: int,
                                pdbFile: str) -> openmm.System:
     """
     Creates a pulling force between the centroids of two atom groups.
@@ -323,7 +323,7 @@ def create_centroid_pull_force(system: openmm.System,
         selection (Dict): Dictionary specifying the atoms subjected to the pulling force.
         parameters (Dict): Dictionary containing the pulling force parameters.
             Must include "k" (force constant) and "r0" (reference distance).
-        kNumber (float): The number used to identify the force constant parameter.
+        kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
 
     Returns:
@@ -365,7 +365,7 @@ def create_centroid_pull_force(system: openmm.System,
 def create_centroid_bond_restraint(system: openmm.System,
                                selection: Dict,
                                parameters: Dict,
-                               kNumber: float,
+                               kNumber: int,
                                pdbFile: str) -> openmm.System:
     """
     Creates a custom bonded restraint between the centroids of two atom groups.
@@ -375,7 +375,7 @@ def create_centroid_bond_restraint(system: openmm.System,
         selection (Dict): Dictionary specifying the atoms subjected to the restraint.
         parameters (Dict): Dictionary containing the restraint parameters.
             Must include "k" (force constant) and "r0" (reference distance).
-        kNumber (float): The number used to identify the force constant parameter.
+        kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
 
     Returns:

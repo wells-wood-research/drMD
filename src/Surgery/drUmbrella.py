@@ -509,8 +509,65 @@ def check_collective_variables_visible(config: Dict,
                 f"miscInfo.trajectorySelections duplicate atoms; make the selections "
                 f"disjoint.")
 
+    check_collective_variable_ordering(collectiveVariables, slicedPdb)
+
     drLogger.log_info("Umbrella preflight: all collective variable atoms are present in the trajectories", True)
     return slicedPdb
+
+
+######################################################################################################
+def check_collective_variable_ordering(collectiveVariables: List[Dict], pdbFile: FilePath) -> None:
+    """
+    Check that each torsion's four atoms are a bonded chain, in the order given.
+
+    A torsion is defined by its atoms IN ORDER: a-b-c-d measures the angle
+    between the a-b-c and b-c-d planes about the b-c bond. Transposing two atoms
+    therefore restrains a different internal coordinate, and nothing about the
+    selection's size reveals it. Every run would look healthy and the PMF would
+    be of the wrong variable.
+
+    Checking that consecutive atoms are bonded catches that, because the atoms
+    of a real torsion form a connected path. It is not a complete check: a-b-c-d
+    and d-c-b-a are both chains and give dihedrals of the same magnitude, which
+    is harmless, and a selection could in principle name a different genuine
+    torsion. It catches the mistakes people actually make.
+
+    Bonds are inferred by mdtraj from residue templates. If none are found at
+    all, the check is skipped rather than failing a valid run on a system mdtraj
+    cannot template, such as an unusual ligand.
+
+    Parameters:
+        collectiveVariables (List[Dict]): validated collectiveVariables block
+        pdbFile (FilePath): structure to resolve and check against
+
+    Returns:
+        None. Raises ValueError naming the offending collective variable.
+    """
+    import mdtraj
+
+    topology = mdtraj.load(pdbFile).topology
+    bondedPairs = {frozenset((bond[0].index, bond[1].index)) for bond in topology.bonds}
+    if len(bondedPairs) == 0:
+        drLogger.log_info(
+            "Umbrella preflight: no bonds could be inferred, skipping torsion ordering check", True)
+        return
+
+    atomQuartets: List[List[int]] = resolve_cv_atom_indexes(collectiveVariables, pdbFile)
+    for cv, quartet in zip(collectiveVariables, atomQuartets):
+        atomNames = [f"{topology.atom(i).residue.name}{topology.atom(i).residue.resSeq}:"
+                     f"{topology.atom(i).name}" for i in quartet]
+        for position in range(3):
+            pair = frozenset((quartet[position], quartet[position + 1]))
+            if pair not in bondedPairs:
+                raise ValueError(
+                    f"collective variable '{cv['name']}' is not a bonded chain: "
+                    f"{atomNames[position]} and {atomNames[position + 1]} are not bonded. "
+                    f"The four atoms were read in the order "
+                    f"{' - '.join(atomNames)}, and a torsion is defined by that order. "
+                    f"Check the order of customSelection; phi is C(i-1)-N(i)-CA(i)-C(i) "
+                    f"and psi is N(i)-CA(i)-C(i)-N(i+1).")
+
+    drLogger.log_info("Umbrella preflight: collective variable atoms form bonded chains", True)
 
 
 ######################################################################################################
@@ -674,6 +731,118 @@ def write_pmf_outputs(result: Dict[str, Any], umbrellaDir: DirectoryPath) -> Dic
 
 
 ######################################################################################################
+def seed_windows_from_trajectory(seedFrom: Dict,
+                                 windows: List[Dict],
+                                 collectiveVariables: List[Dict],
+                                 prmtop: Any,
+                                 platform: Any,
+                                 pdbFile: FilePath,
+                                 umbrellaDir: DirectoryPath) -> Dict[int, FilePath]:
+    """
+    Give every window a starting state taken from an existing trajectory.
+
+    Each window is seeded from the frame whose collective variables are closest
+    to that window's centre. This is much better than chaining whenever a
+    trajectory already covers the coordinate: a chained window starts wherever
+    its neighbour ended and has to be dragged to its own centre during
+    equilibration, which for a separation coordinate means dragging a dimer
+    apart one window at a time, in series. Seeding takes each window's starting
+    point from a run that already visited it.
+
+    The trajectory must contain EVERY atom of the system, because the whole
+    solvated system has to be restored, not just the atoms someone chose to
+    write. In drMD terms that means it must have been produced with a
+    trajectorySelections of "all". This is checked rather than assumed, since
+    the alternative is a confusing failure inside OpenMM.
+
+    Parameters:
+        seedFrom (Dict): {"trajectory": path, "topology": path}
+        windows (List[Dict]): output of expand_windows
+        collectiveVariables (List[Dict]): validated collectiveVariables block
+        prmtop: the system topology, used to rebuild a context
+        platform: the OpenMM platform to build that context on
+        pdbFile (FilePath): the prepared system PDB, for atom selection
+        umbrellaDir (DirectoryPath): where the seed states are written
+
+    Returns:
+        Dict[int, FilePath]: window index -> state XML to start that window from
+    """
+    import numpy as np
+    import mdtraj
+    import openmm
+    import openmm.app as app
+    import openmm.unit as unit
+
+    if not isinstance(seedFrom, dict):
+        raise ValueError(
+            "umbrellaInfo.seedFrom must be a dictionary with 'trajectory' and 'topology' keys")
+    trajectoryFile: FilePath = seedFrom.get("trajectory", None)
+    topologyFile: FilePath = seedFrom.get("topology", None)
+    for label, candidate in (("trajectory", trajectoryFile), ("topology", topologyFile)):
+        if candidate is None:
+            raise ValueError(f"umbrellaInfo.seedFrom needs a '{label}' key")
+        if not p.isfile(candidate):
+            raise FileNotFoundError(f"umbrellaInfo.seedFrom['{label}'] does not exist: {candidate}")
+
+    traj = mdtraj.load(trajectoryFile, top=topologyFile)
+    systemAtoms: int = prmtop.topology.getNumAtoms()
+    if traj.n_atoms != systemAtoms:
+        raise ValueError(
+            f"the seed trajectory has {traj.n_atoms} atoms but the system has {systemAtoms}. "
+            f"Seeding restores the positions of the whole solvated system, so the trajectory "
+            f"must contain every atom. Re-run the seeding simulation with a "
+            f"miscInfo.trajectorySelections of 'all', or leave seedFrom null to chain windows.")
+    if traj.unitcell_vectors is None:
+        raise ValueError(
+            "the seed trajectory has no box vectors, so periodic simulations cannot be "
+            "restarted from it")
+
+    ## measure the collective variables over the seed trajectory. Indexes are
+    ## resolved against the prepared system, because this trajectory is complete
+    atomQuartets: List[List[int]] = resolve_cv_atom_indexes(collectiveVariables, pdbFile)
+    seedValues = np.degrees(mdtraj.compute_dihedrals(traj, np.array(atomQuartets)))
+
+    seedDir: str = p.join(umbrellaDir, "seed_states")
+    os.makedirs(seedDir, exist_ok=True)
+
+    ## one context, reused for every window: building a system is the slow part
+    system = prmtop.createSystem(nonbondedMethod=app.PME,
+                                 nonbondedCutoff=1 * unit.nanometer,
+                                 constraints=app.HBonds)
+    integrator = openmm.LangevinMiddleIntegrator(300 * unit.kelvin,
+                                                 1 / unit.picosecond,
+                                                 2 * unit.femtosecond)
+    simulation = app.Simulation(prmtop.topology, system, integrator, platform)
+
+    seedStates: Dict[int, FilePath] = {}
+    chosenDeviations: List[float] = []
+    for window in windows:
+        centres = np.array([restraint["centre"] for restraint in window["restraints"]])
+        ## wrapped distance in every collective variable at once
+        deviation = (seedValues - centres + 180.0) % 360.0 - 180.0
+        frameIndex = int(np.argmin(np.sum(deviation ** 2, axis=1)))
+        chosenDeviations.append(float(np.sqrt(np.sum(deviation[frameIndex] ** 2))))
+
+        simulation.context.setPositions(traj.xyz[frameIndex] * unit.nanometer)
+        simulation.context.setPeriodicBoxVectors(*(traj.unitcell_vectors[frameIndex] * unit.nanometer))
+        stateFile: str = p.join(seedDir, f"{window['name']}.xml")
+        simulation.saveState(stateFile)
+        seedStates[window["index"]] = stateFile
+
+    worst: float = max(chosenDeviations)
+    drLogger.log_info(
+        f"Seeded {len(windows)} windows from {traj.n_frames} frames of {p.basename(trajectoryFile)}; "
+        f"worst starting offset {worst:.1f} degrees from a window centre", True)
+    if worst > 45.0:
+        drLogger.log_info(
+            f"WARNING: the seed trajectory does not cover every window. The worst seeded window "
+            f"starts {worst:.1f} degrees from its centre and will have to be dragged into place "
+            f"during its equilibration, which may not be long enough.", True)
+
+    return seedStates
+
+
+######################################################################################################
 def run_umbrella_sampling(config: Dict,
                           outDir: DirectoryPath,
                           prmtop: Any,
@@ -709,12 +878,15 @@ def run_umbrella_sampling(config: Dict,
     windows: List[Dict] = expand_windows(umbrellaInfo)
     write_manifest(windows, umbrellaInfo, umbrellaDir)
 
+    seedStates: Optional[Dict[int, FilePath]] = None
     if umbrellaInfo.get("seedFrom", None):
-        raise NotImplementedError(
-            "umbrellaInfo.seedFrom is not implemented. drMD trajectories contain only the "
-            "atoms in miscInfo.trajectorySelections, so a frame from one cannot restore the "
-            "positions of the whole solvated system. Leave seedFrom null to chain windows "
-            "from one another.")
+        seedStates = seed_windows_from_trajectory(seedFrom=umbrellaInfo["seedFrom"],
+                                                  windows=windows,
+                                                  collectiveVariables=collectiveVariables,
+                                                  prmtop=prmtop,
+                                                  platform=platform,
+                                                  pdbFile=pdbFile,
+                                                  umbrellaDir=umbrellaDir)
 
     referencePdb: FilePath = check_collective_variables_visible(config, collectiveVariables,
                                                                pdbFile, umbrellaDir)
@@ -732,6 +904,10 @@ def run_umbrella_sampling(config: Dict,
             continue
 
         drLogger.log_info(f"Umbrella window {windowIndex + 1}/{len(windows)}: {window['name']}", True)
+        ## seeded windows start from their own frame; unseeded ones chain from
+        ## whatever ran last, so a failed seed never silently becomes a chain
+        if seedStates is not None:
+            saveFile = seedStates[window["index"]]
         saveFile = run_one_window(window=window,
                                   collectiveVariables=collectiveVariables,
                                   umbrellaInfo=umbrellaInfo,

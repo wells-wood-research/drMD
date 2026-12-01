@@ -257,12 +257,26 @@ def gen_dihedral_bias_variable(bias: dict, atomCoords: np.ndarray, atomIndexes: 
                                 atomIndexes[2],
                                   atomIndexes[3])
 
+    ## "periodic" tells OpenMM that minValue and maxValue are the SAME physical
+    ## state, so that bias deposited at one edge also appears at the other. That
+    ## holds only when the bias spans a whole turn, ie -180 to 180 (or 0 to 360).
+    ## It was hardcoded True: for a partial range such as -90 to 90 that wraps
+    ## bias from one end onto the other across torsion values that were never
+    ## sampled, corrupting the surface rather than merely restricting it.
+    biasRange: float = abs(bias["maxValue"] - bias["minValue"])
+    isPeriodic: bool = abs(biasRange - 360.0) < 1e-6
+
+    if not isPeriodic:
+        drLogger.log_info(
+            f"Dihedral bias spans {biasRange:g} degrees, not a full turn, so it is treated as "
+            f"non-periodic. The run will not explore beyond the stated range.", True)
+
     # Create a dihedral bias variable
     dihedralBiasVariable: metadynamics.BiasVariable = metadynamics.BiasVariable(force = dihedralForce,
                                                     minValue = bias["minValue"] * unit.degrees,
                                                     maxValue = bias["maxValue"] * unit.degrees,
                                                     biasWidth = bias["biasWidth"] * unit.degrees,
-                                                    periodic = True)
+                                                    periodic = isPeriodic)
     
     return dihedralBiasVariable
 

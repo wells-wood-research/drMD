@@ -171,6 +171,14 @@ umbrellaInfo:
   ## Worked_Example_5_config.yaml. If omitted, every window is seeded from the
   ## end of step 05 instead, which is fine for a small system but leaves distant
   ## windows to be dragged into place during their equilibration.
+  ## Optional. Seeds each window from the frame of an existing trajectory whose
+  ## collective variables are closest to that window's centre, instead of
+  ## chaining windows one from another. The trajectory must contain EVERY atom
+  ## of the system, ie it must have been produced with trajectorySelections set
+  ## to 'all', because the whole solvated system is restored from the frame.
+  ##   seedFrom:
+  ##     trajectory: /path/to/metadynamics/production/trajectory.dcd
+  ##     topology:   /path/to/metadynamics/production/trajectory.pdb
   seedFrom: null
 
   ## Per-window restrained equilibration. Discarded from the analysis.

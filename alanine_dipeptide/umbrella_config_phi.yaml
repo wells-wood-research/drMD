@@ -111,6 +111,14 @@ umbrellaInfo:
   ## which works for a 1D scan because neighbouring windows are 15 degrees
   ## apart. For 2D, seeding from a trajectory that already covers the surface
   ## (the metadynamics production run) is much better than chaining.
+  ## Optional. Seeds each window from the frame of an existing trajectory whose
+  ## collective variables are closest to that window's centre, instead of
+  ## chaining windows one from another. The trajectory must contain EVERY atom
+  ## of the system, ie it must have been produced with trajectorySelections set
+  ## to 'all', because the whole solvated system is restored from the frame.
+  ##   seedFrom:
+  ##     trajectory: /path/to/metadynamics/production/trajectory.dcd
+  ##     topology:   /path/to/metadynamics/production/trajectory.pdb
   seedFrom: null
 
   ## Required. The window has to reach its restrained basin before sampling

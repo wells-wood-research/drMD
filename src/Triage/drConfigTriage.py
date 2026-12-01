@@ -567,10 +567,27 @@ def check_umbrellaInfo(config: dict) -> Tuple[dict, dict, bool]:
             umbrellaInfoOk = False
 
     ## optional trajectory to seed windows from
+    ## seedFrom needs BOTH a trajectory and a topology to read it with, so it is
+    ## a mapping rather than a bare path
     seedFrom = umbrellaInfo.get("seedFrom", None)
-    if seedFrom is not None and not isinstance(seedFrom, str):
-        disorders["seedFrom"] = "seedFrom must be a path to a trajectory, or null"
-        umbrellaInfoOk = False
+    if seedFrom is not None:
+        if not isinstance(seedFrom, dict):
+            disorders["seedFrom"] = ("seedFrom must be null, or a mapping with 'trajectory' and "
+                                     "'topology' keys")
+            umbrellaInfoOk = False
+        else:
+            seedProblems = []
+            for seedKey in ["trajectory", "topology"]:
+                seedValue = seedFrom.get(seedKey, None)
+                if seedValue is None:
+                    seedProblems.append(f"seedFrom needs a '{seedKey}' key")
+                elif not isinstance(seedValue, str):
+                    seedProblems.append(f"seedFrom['{seedKey}'] must be a path")
+                elif not p.isfile(seedValue):
+                    seedProblems.append(f"seedFrom['{seedKey}'] does not exist: {seedValue}")
+            if seedProblems:
+                disorders["seedFrom"] = seedProblems
+                umbrellaInfoOk = False
 
     ## drop empty disorder entries so the splash screen stays readable
     if not disorders.get("collectiveVariables"):
@@ -755,6 +772,50 @@ def check_em_options(simulation: dict,disorders: dict) -> Tuple[dict, bool]:
 
 
 #################################################################################################
+def check_restraint_selection_size(restraintType: str, selection: dict) -> list:
+    """
+    Check that an explicit selection names the right number of atoms or groups.
+
+    Only explicit selections can be checked here, because a keyword such as
+    "protein" cannot be counted without the structure. That is enough to catch
+    the common mistake: an internal coordinate restraint given the wrong number
+    of atoms, which otherwise fails deep inside OpenMM once preparation has
+    already run.
+
+    Note what this does NOT check. The atoms of an angle or torsion are taken in
+    the order they are written, so a selection of the right size can still
+    describe a different internal coordinate. Ordering is checked at run time,
+    against the bond topology, by drUmbrella's preflight.
+    """
+    if not isinstance(restraintType, str):
+        return []
+
+    atomsNeeded = {"DISTANCE": 2, "ANGLE": 3, "TORSION": 4}
+    groupsNeeded = {"PULLING": 2, "CENTROID_BOND": 2}
+    restraintKey = restraintType.upper()
+
+    customSelection = selection.get("customSelection", None)
+    if not isinstance(customSelection, list):
+        return []
+
+    if restraintKey in atomsNeeded and selection.get("keyword", None) == "custom":
+        needed = atomsNeeded[restraintKey]
+        if len(customSelection) != needed:
+            return [f"a {restraintType} restraint needs exactly {needed} atoms, "
+                    f"got {len(customSelection)}"]
+
+    if restraintKey in groupsNeeded:
+        needed = groupsNeeded[restraintKey]
+        if len(customSelection) != needed:
+            return [f"a {restraintType} restraint acts between exactly {needed} groups, "
+                    f"got {len(customSelection)}. Each entry of customSelection defines "
+                    f"one group, so use '_' wildcards to make each entry match a whole "
+                    f"monomer rather than listing atoms individually"]
+
+    return []
+
+
+#################################################################################################
 def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, bool]:
 
     restraintInfofOk = True
@@ -795,8 +856,9 @@ def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, boo
                     restraintInfofOk = False
                 else:
                     selectionDisorder = check_selection({"selection": restrantSelection})
-                    if len(selectionDisorder) > 0:
-                        disorders["restraintInfo"][f"restraint_{restraintIndex}"] = selectionDisorder
+                    sizeDisorder = check_restraint_selection_size(restraintType, restrantSelection)
+                    if len(selectionDisorder) > 0 or len(sizeDisorder) > 0:
+                        disorders["restraintInfo"][f"restraint_{restraintIndex}"] = selectionDisorder + sizeDisorder
                         restraintInfofOk = False
             ## check parameters for restraint
             restraintParamers = info.get("parameters", None)
@@ -1106,6 +1168,18 @@ def check_restraint_parameters(restraintType: str, parameters: dict) -> None:
             if theta0 < 0 or theta0 > 360:
                 parameterProblems.append("theta0 parameter must be between 0 and 360 for angle restraints")
 
+    ## both centroid forces read an r0; without this they raise a bare KeyError
+    ## at system construction, after preparation has already run
+    elif restraintType.upper() in ["PULLING", "CENTROID_BOND"]:
+        restraintLabel = restraintType.lower()
+        r0 = parameters.get("r0", None)
+        if r0 is None:
+            parameterProblems.append(f"r0 parameter must be provided for {restraintLabel} restraints")
+        else:
+            if not isinstance(r0, (int, float)):
+                parameterProblems.append(f"r0 parameter must be a number for {restraintLabel} restraints")
+            elif r0 < 0:
+                parameterProblems.append(f"r0 parameter must be positive for {restraintLabel} restraints")
 
     return parameterProblems
 
