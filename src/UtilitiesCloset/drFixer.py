@@ -57,7 +57,7 @@ def reset_chains(refPdb: FilePath, inputPdb: FilePath, ligandNames = []) -> File
 ##################################################################################################
 
 
-def reset_chains_residues(templatePdb: FilePath, inputPdb: FilePath) -> FilePath:
+def reset_chains_residues(templatePdb: FilePath, inputPdb: FilePath, config: dict) -> FilePath:
     """
     New implementation of reset_chain_residues function
     resets the chain and resid columns of a PDB file using a template
@@ -74,17 +74,23 @@ def reset_chains_residues(templatePdb: FilePath, inputPdb: FilePath) -> FilePath
         inputPdb (FilePath): Path to the modified PDB file.
     """
 
-
+    ## unpack config to get ncaa and ligand names (if any)
+    ncaaNames = config["miscInfo"].get("nonCanonicalResidueNames", [])
+    ligandInfo = config.get("ligandInfo", None)
+    if not ligandInfo is None:
+        ligandNames = [ligand["ligandName"] for ligand in ligandInfo]
+    else:
+        ligandNames = []
 
     ## load pdb files into dataframes
     templateDf: pd.DataFrame = pdbUtils.pdb2df(templatePdb)
     inputDf: pd.DataFrame = pdbUtils.pdb2df(inputPdb)
 
     ## reset chains and residues for protein residues
-    protFixedDf: pd.DataFrame = reset_chain_residues_protein(templateDf, inputDf)
+    protFixedDf: pd.DataFrame = reset_chain_residues_protein(templateDf, inputDf, ncaaNames)
 
     # reset chains and residues for non-protein non-counter-ion residues
-    ligFixedDf: pd.DataFrame = reset_chain_residues_ligands(templateDf, protFixedDf)
+    ligFixedDf: pd.DataFrame = reset_chain_residues_ligands(templateDf, protFixedDf, ligandNames)
 
     waterIonsFixedDf: pd.DataFrame = reset_water_ions(ligFixedDf)
 
@@ -97,31 +103,34 @@ def reset_water_ions(inputDf: pd.DataFrame) -> pd.DataFrame:
     Sets the CHAIN_ID for counter-ions and water to be different to that of the rest of the system
     """
     ## init sets for matching
-    counterIons: set = {"Na+", "Cl-"}
+    counterIons: set = {"Na+", "Cl-", "K+"}
     water: set = {"HOH", "WAT"}
-
-
+    lipids: set = drListInitiator.get_lipid_residue_names()
 
     ## create dataframes for water and counter-ions
     nonWaterIonsDf = inputDf[(~inputDf["RES_NAME"].isin(counterIons)) &
-                             (~inputDf["RES_NAME"].isin(water))]
+                             (~inputDf["RES_NAME"].isin(water)) &
+                             (~inputDf["RES_NAME"].isin(lipids))]
     
-    maxChain = nonWaterIonsDf["CHAIN_ID"].max()
+    maxChain = str(nonWaterIonsDf["CHAIN_ID"].max()).strip()
 
-    if maxChain in ["Y", "Z"] or len(maxChain) != 1:
+    if maxChain in ["X", "Y", "Z"] or len(maxChain) != 1:
         ionChain = " "
         waterChain = " "
+        lipidChain = " "
     else:
         ionChain = chr(ord(maxChain) + 1)
         waterChain = chr(ord(maxChain) + 2)
+        lipidChain = chr(ord(maxChain) + 3)
     ## set CHAIN_ID for counter-ions and water to be different to that of the rest of the system
     outputDf = inputDf.copy()
     outputDf.loc[outputDf["RES_NAME"].isin(counterIons), "CHAIN_ID"] = ionChain
     outputDf.loc[outputDf["RES_NAME"].isin(water), "CHAIN_ID"] = waterChain
+    outputDf.loc[outputDf["RES_NAME"].isin(lipids), "CHAIN_ID"] = lipidChain
 
     return outputDf
 ##################################################################################################
-def reset_chain_residues_ligands(templateDf: pd.DataFrame, inputDf: pd.DataFrame) -> pd.DataFrame:
+def reset_chain_residues_ligands(templateDf: pd.DataFrame, inputDf: pd.DataFrame, ligandNames: list) -> pd.DataFrame:
     """
     Finds ligands in both template and input dataframes using "NOT A PROT or COUNTER-ION" logic
     Resets chain and resid columns for ligands
@@ -135,29 +144,53 @@ def reset_chain_residues_ligands(templateDf: pd.DataFrame, inputDf: pd.DataFrame
     
     """
 
-    ## init sets of amino acids and counter ions residue names
-    aminoAcids = drListInitiator.get_amino_acid_residue_names()
-    counterIonsAndWater = {"Na+", "Cl-", "HOH", "WAT"}
-
-
     ## create dataframes for ligands
-    templateLigandsDf = templateDf[~templateDf["RES_NAME"].isin(aminoAcids) & 
-                                   ~templateDf["RES_NAME"].isin(counterIonsAndWater)]
+    templateLigandsDf = templateDf[templateDf["RES_NAME"].isin(ligandNames)]
     
-    inputLigandsDf = inputDf[~inputDf["RES_NAME"].isin(aminoAcids) &
-                             ~inputDf["RES_NAME"].isin(counterIonsAndWater)]
-    
+    inputLigandsDf = inputDf[inputDf["RES_NAME"].isin(ligandNames)]
     outputDf = inputDf.copy()
-    ## loop over chains and residues for both target and template ligands
-    for (inputChain, inputChainDf), (templateChain, templateChainDf) in zip(inputLigandsDf.groupby("CHAIN_ID"), templateLigandsDf.groupby("CHAIN_ID")):
-        for (inputRes, inputResDf), (templateRes, templateResDf) in zip(inputChainDf.groupby("RES_ID"), templateChainDf.groupby("RES_ID")):
-            ## set chain and resid for input dataframe
-            outputDf.loc[inputDf["RES_ID"] == inputRes, "CHAIN_ID"] = templateChain
-            outputDf.loc[inputDf["RES_ID"] == inputRes, "RES_ID"] = templateRes
+
+    for ligandName in ligandNames:
+        inputResidues = inputLigandsDf[inputLigandsDf["RES_NAME"] == ligandName]
+        templateResidues = templateLigandsDf[templateLigandsDf["RES_NAME"] == ligandName]
+
+        inputRecords = list(inputResidues[["CHAIN_ID", "RES_ID"]].drop_duplicates().itertuples(index=False, name=None))
+        templateRecords = list(templateResidues[["CHAIN_ID", "RES_ID"]].drop_duplicates().itertuples(index=False, name=None))
+        if len(inputRecords) != len(templateRecords):
+            raise ValueError(
+                f"Cannot map ligand {ligandName}: found {len(inputRecords)} input copies "
+                f"and {len(templateRecords)} template copies."
+            )
+        if len(inputRecords) > 1:
+            raise ValueError(
+                f"Cannot map ligand {ligandName} unambiguously: multiple copies are present."
+            )
+
+        for (inputChain, inputRes), (templateChain, templateRes) in zip(inputRecords, templateRecords):
+            mask = (
+                (outputDf["RES_NAME"] == ligandName)
+                & (outputDf["CHAIN_ID"] == inputChain)
+                & (outputDf["RES_ID"] == inputRes)
+            )
+            outputDf.loc[mask, "CHAIN_ID"] = templateChain
+            outputDf.loc[mask, "RES_ID"] = templateRes
 
     return outputDf
+
+def _account_for_no_CA_ncaas(pdbDf: pd.DataFrame, ncaaNames: list[str]) -> pd.DataFrame:
+
+    ncaaRefDfs = []
+    ## account for non-canonical amino acids with no CA
+    for chainId, chainDf in pdbDf.groupby("CHAIN_ID"):
+        for resId, resDf in chainDf.groupby("RES_ID"):
+            if resDf["RES_NAME"].iloc[0] in ncaaNames:
+                resAtomNames = resDf["ATOM_NAME"].tolist()
+                if "CA" not in resAtomNames:
+                    referenceAtom = resAtomNames[0]
+                    ncaaRefDfs.append(resDf[resDf["ATOM_NAME"] == referenceAtom])
+    return pd.concat(ncaaRefDfs)
 ##################################################################################################
-def reset_chain_residues_protein(templateDf: pd.DataFrame, inputDf: pd.DataFrame) -> pd.DataFrame:
+def reset_chain_residues_protein(templateDf: pd.DataFrame, inputDf: pd.DataFrame, ncaaNames: list[str]) -> pd.DataFrame:
     """
     Resets chain and resid columns for protein residues
 
@@ -170,22 +203,38 @@ def reset_chain_residues_protein(templateDf: pd.DataFrame, inputDf: pd.DataFrame
     
     """
     aminoAcids = drListInitiator.get_amino_acid_residue_names()
+    ## include non-canonical amino acids
+    aminoAcids = list(aminoAcids) + ncaaNames
+
     ## create dataframes for CA atoms in both template and input dfs
     templateCaDf = templateDf[(templateDf["ATOM_NAME"] == "CA") &
                             (templateDf["RES_NAME"].isin(aminoAcids))]
     inputCaDf = inputDf[(inputDf["ATOM_NAME"] == "CA") &
                         (inputDf["RES_NAME"].isin(aminoAcids))]
+    
+    if len(ncaaNames) > 0:
+        ncaaTemplateRefDf = _account_for_no_CA_ncaas(templateDf, ncaaNames)
+        ncaaInputRefDf = _account_for_no_CA_ncaas(inputDf, ncaaNames)
+        templateCaDf = pd.concat([templateCaDf, ncaaTemplateRefDf])
+        inputCaDf = pd.concat([inputCaDf, ncaaInputRefDf])
 
     outputDf = inputDf.copy()
     ## loop over CA atoms for both template and input dfs
     for templateCa, inputCa in zip(templateCaDf.iterrows(), inputCaDf.iterrows()):
         ## extract chain and resid for both template and input dfs
         inputResidueId = inputCa[1]["RES_ID"]
+        inputChainId = inputCa[1]["CHAIN_ID"]
+        inputResidueName = inputCa[1]["RES_NAME"]
         targetResidueId = templateCa[1]["RES_ID"]
         targetChainId = templateCa[1]["CHAIN_ID"]
         ## reset chain and resid in inputDf
-        outputDf.loc[inputDf["RES_ID"] == inputResidueId, "CHAIN_ID"] = targetChainId
-        outputDf.loc[inputDf["RES_ID"] == inputResidueId, "RES_ID"] = targetResidueId
+        mask = (
+            (outputDf["CHAIN_ID"] == inputChainId)
+            & (outputDf["RES_ID"] == inputResidueId)
+            & (outputDf["RES_NAME"] == inputResidueName)
+        )
+        outputDf.loc[mask, "CHAIN_ID"] = targetChainId
+        outputDf.loc[mask, "RES_ID"] = targetResidueId
     return outputDf
 
 # ##################################################################################################

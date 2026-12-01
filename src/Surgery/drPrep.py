@@ -12,6 +12,7 @@ import numpy as np
 ## drMD MODULES
 from UtilitiesCloset import drFixer, drSplash, drListInitiator
 from ExaminationRoom import drLogger
+from Surgery import drMembrane
 
 ## PDB // DATAFRAME UTILS
 from pdbUtils import pdbUtils
@@ -66,7 +67,9 @@ def prep_protocol(config: dict) -> Tuple[str, str, str]:
     set_up_logging(outDir, protName)
 
 
-    skipPrep, prepFiles = choose_to_skip_prep(config=config, prepDir=prepDir, protName=protName)
+    skipPrep, prepFiles = choose_to_skip_prep(config=config,
+                                               prepDir=prepDir,
+                                                 protName=protName)
     if skipPrep:
         drLogger.log_info(f"Prep steps already complete for {protName}: Skipping ...",True)
         return prepFiles
@@ -100,7 +103,7 @@ def no_ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath)
                     outDir=prepDir)
     ## PREPARE PROTEIN STRUCTURE
     protPdb: FilePath = prepare_protein_structure(config=config, outDir = prepDir)  
-
+    nonCannonicalAminoAcidData = get_non_cannonical_amino_acid_data(protPdb = protPdb, config = config)
 
     protPrepDir = p.join(prepDir,"PROT")
     if p.isdir(p.join(prepDir, "IONS")):
@@ -120,11 +123,13 @@ def no_ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath)
     inputCoords, amberParams, solvatedPdb = make_amber_params(outDir = protPrepDir,
                                                     pdbFile= protPdb,
                                                 outName= outName, 
+                                                nonCannonicalAminoAcidData=nonCannonicalAminoAcidData,
                                                 config = config)
     
-    solvatedPdb = drFixer.reset_chains_residues(protPdb, solvatedPdb)
+    solvatedPdb = drFixer.reset_chains_residues(protPdb, solvatedPdb, config)
 
     return solvatedPdb, inputCoords, amberParams
+
 
 #####################################################################################
 def ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath) -> Tuple[str, str, str, str]:
@@ -137,6 +142,8 @@ def ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath) ->
         ligandPdbs, ligandFileDict = prepare_ligand_parameters(config = config)
         ## PREPARE PROTEIN STRUCTURE
         protPdb = prepare_protein_structure(config=config, outDir = prepDir)
+        ## GET NON-CANONICAL AMINO ACID DATA (IF PRESENT)
+        nonCannonicalAminoAcidData = get_non_cannonical_amino_acid_data(protPdb = protPdb, config = config)
         ## RE-COMBINE PROTEIN AND LIGAND PDB FILES
         wholePrepDir: DirectoryPath = p.join(prepDir,"WHOLE")
         os.makedirs(wholePrepDir,exist_ok=True)
@@ -151,11 +158,45 @@ def ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath) ->
         ## MAKE AMBER PARAMETER FILES WITH TLEAP
         inputCoords, amberParams, solvatedPdb  = make_amber_params(outDir = wholePrepDir,
                             ligandFileDict=ligandFileDict,
+                            nonCannonicalAminoAcidData= nonCannonicalAminoAcidData,
                             pdbFile= mergedPdb,
                             config= config,
                             outName= outName)
-        niceChainsPdb = drFixer.reset_chains_residues(mergedPdb, solvatedPdb)
+        niceChainsPdb = drFixer.reset_chains_residues(mergedPdb, solvatedPdb, config)
         return niceChainsPdb, inputCoords, amberParams
+
+#####################################################################################
+def get_non_cannonical_amino_acid_data(protPdb: FilePath, config: dict) -> dict[dict]:
+    """
+    Looks for non-canonical amino acids in the protein PDB file
+    Then gets params from the input directory
+    (we have already checked that these are here during the PDB triage step) 
+
+    Args:
+        protPdb (str): The path to the protein PDB file.
+        config (dict): The configuration dictionary containing the necessary information.
+
+    Returns:
+        nonCannonicalAminoAcidData (dict[dict]): parameters for non-canonical amino acids.
+    """
+    ## unpack config
+    inputDir = config["pathInfo"]["inputDir"]
+    ncaaResNames = config["miscInfo"].get("nonCanonicalResidueNames", None)
+    if ncaaResNames is None:
+        drLogger.log_info("No non-canonical amino acids found in the protein.")
+        return {}
+
+    nonCannonicalAminoAcidData = {}
+
+    for resName in ncaaResNames:
+        mol2 = p.join(inputDir, f"{resName}.mol2")
+        frcmod = p.join(inputDir, f"{resName}.frcmod")
+        lib = p.join(inputDir, f"{resName}.lib")
+        if p.exists(mol2) and p.exists(frcmod) and p.exists(lib):
+            nonCannonicalAminoAcidData[resName] = {"mol2": mol2, "frcmod": frcmod, "lib": lib}
+
+    return nonCannonicalAminoAcidData
+
 #####################################################################################   
 def choose_to_skip_prep(config: dict, prepDir: DirectoryPath, protName: str) -> Tuple[bool, Optional[Tuple[FilePath, FilePath, FilePath]]]:
     """
@@ -186,7 +227,7 @@ def choose_to_skip_prep(config: dict, prepDir: DirectoryPath, protName: str) -> 
                 amberParams: FilePath = p.join(completePrepDir,file)
             elif p.splitext(file)[1] == ".inpcrd":
                 inputCoords: FilePath = p.join(completePrepDir,file)
-            if p.splitext(file)[1] == ".pdb" and not file == f"{protName}.pdb":
+            if p.splitext(file)[1] == ".pdb" and file.endswith("_solvated.pdb"):
                 pdbFile: FilePath = p.join(completePrepDir, file)
 
     ## return to drOperator if files already have been made
@@ -237,11 +278,10 @@ def find_ligand_charge(ligDf: pd.DataFrame,
     
     # Run propka to predict charges on the ligand
     proPkaCommand: str = f"propka3 {tmpPdb}"
-
-    run_with_log(proPkaCommand, "ligand PKA prediction with propka", None)
+    proPkaFile: FilePath = f"{ligName}.pka"
+    run_with_log(proPkaCommand, "ligand PKA prediction with propka", proPkaFile, None)
     
     # Read the propka output to extract charge at the specified pH
-    proPkaFile: FilePath = f"{ligName}.pka"
     with open(proPkaFile, "r") as f:
         pkaPredictions: List[List[str]] = []
         extract = False
@@ -287,6 +327,8 @@ def split_input_pdb(inputPdb: FilePath, config: Dict, outDir: DirectoryPath) -> 
     """
     # Read whole pdb into a df
     pdbDf: pd.DataFrame = pdbUtils.pdb2df(inputPdb)
+    ## remove OPM / PPM membrane dummy atoms (DUM) from pre-oriented membrane protein structures
+    pdbDf = pdbDf[pdbDf["RES_NAME"] != "DUM"].reset_index(drop=True)
     # Write each ligand to a separate pdb file
     ligandInfo: List[dict] = config.get("ligandInfo", None)
     if not ligandInfo is None:
@@ -390,12 +432,18 @@ def ligand_mol2(
     ligLib = False
     # Look for mol2 from config, then in ligParamDir, if not found, create new mol2
     if ligand.get("mol2"):  # Look in config
+        drLogger.log_info(f"Using Charges from User Supplied Mol2 for {ligandName}...",True)
+
         ligMol2: FilePath = p.join(inputDir, f"{ligandName}.mol2")
         ligLib: FilePath = p.join(inputDir, f"{ligandName}.lib")
 
     elif p.isfile(p.join(ligandParamDir, f"{ligandName}.mol2")):  # Look in ligParamDir
+        drLogger.log_info(f"Reusing Mol2 for {ligandName} to get charges...",True)
         ligMol2: FilePath = p.join(ligandParamDir, f"{ligandName}.mol2")
+        
     else:  # Convert to mol2 with antechamber
+        drLogger.log_info(f"Calculating partial charges for ligand {ligandName}...",True)
+
         charge: int = int(ligand["charge"])
         ligMol2: FilePath = p.join(ligandPrepDir, f"{ligandName}.mol2")
         # Create antechamber command
@@ -403,7 +451,8 @@ def ligand_mol2(
             f"antechamber -i {ligPdb} -fi pdb -o {ligMol2} -fo mol2 -c bcc -s 2 -nc {charge}"
         )
         # Run antechamber and log the command
-        run_with_log(antechamberCommand, "Ligand charge calculation with antechamber", ligMol2)
+        antechamberOut = p.join(inputDir, "sqm.out")
+        run_with_log(antechamberCommand, "Ligand charge calculation with antechamber", ligMol2, antechamberOut)
         # Copy to ligParamDir for future use
         copy(ligMol2, p.join(ligandParamDir, f"{ligandName}.mol2"))
     
@@ -451,7 +500,7 @@ def ligand_frcmod(ligand: dict,
         # Create a new frcmod file using parmchk2
         ligFrcmod: FilePath = p.join(ligPrepDir, f"{ligandName}.frcmod")
         parmchk2Command: str = f"parmchk2 -i {ligMol2} -f mol2 -o {ligFrcmod}"
-        run_with_log(parmchk2Command, "Ligand parameter generation with parmchk2", ligFrcmod)
+        run_with_log(parmchk2Command, "Ligand parameter generation with parmchk2", ligFrcmod, None)
         copy(ligFrcmod, p.join(ligParamDir, f"{ligandName}.frcmod"))
 
     # Add frcmod path to ligFileDict
@@ -505,7 +554,6 @@ def prepare_ligand_parameters(config: Dict) -> Tuple[List[str], Dict[str, Dict[s
 
 
         # Create mol2 file
-        drLogger.log_info(f"Calculating partial charges for ligand {ligandName}...",True)
         ligMol2, ligFileDict = ligand_mol2(ligand,inputDir,ligandName,ligParamDir,
                                           ligPrepDir,ligPdb,ligFileDict)
         
@@ -618,8 +666,11 @@ def prepare_protein_structure(config: Dict, outDir: DirectoryPath) -> FilePath:
     proteinInfo: Dict = config.get("proteinInfo")
     isProteinProtonated: bool = proteinInfo.get("protons")
     if isProteinProtonated:
+        protPdb = replace_c_terminal_oxygen_names(protPdb)
         newHisPdb = sort_out_histidine_names(protPdb)
         return newHisPdb
+
+    
 
     ## use pdb2pqr to protonate the protein at a specific pH
     pH: int = str(float(config["miscInfo"]["pH"]))
@@ -631,7 +682,7 @@ def prepare_protein_structure(config: Dict, outDir: DirectoryPath) -> FilePath:
                            "--with-ph", str(float(pH)),
                              protPdb, protPqr]
     
-    run_with_log(pdb2pqrCommand, "Protein protonation with pdb2pqr and propka", protPqr)
+    run_with_log(pdb2pqrCommand, "Protein protonation with pdb2pqr and propka", protPqr, None)
     ## fix the betafactor and occupancy cols to zero
     protPqr = pdbUtils.pdb2df(protPqr)
     protPqr["OCCUPANCY"] = 0
@@ -639,12 +690,28 @@ def prepare_protein_structure(config: Dict, outDir: DirectoryPath) -> FilePath:
     ## add the element column using the first letter of the ATOM_NAME 
     # (breaks for two-letter element symbols like "Cl", should be ok for proteins)
     protPqr["ELEMENT"] = protPqr["ATOM_NAME"].str[0]
+    ## replace OT1 and OT2 with O and OXT
+
     ## write to pdb file
     protonatedPdb: FilePath = p.join(protPrepDir, "PROT_protonated.pdb")
 
     pdbUtils.df2pdb(protPqr, protonatedPdb)
+    protonatedPdb = replace_c_terminal_oxygen_names(protonatedPdb)
 
     return protonatedPdb
+
+def replace_c_terminal_oxygen_names(pdbFile: str) -> str:
+    pdbDf = pdbUtils.pdb2df(pdbFile)
+    dfsToConcat = []
+    for chainId, chainDf in pdbDf.groupby("CHAIN_ID"):
+        lastResIdInChain = max(chainDf["RES_ID"])
+        chainDf.loc[(chainDf["RES_ID"] == lastResIdInChain) & (chainDf["ATOM_NAME"] == "OT1"), "ATOM_NAME"] = "O"
+        chainDf.loc[(chainDf["RES_ID"] == lastResIdInChain) & (chainDf["ATOM_NAME"] == "OT2"), "ATOM_NAME"] = "OXT"
+        dfsToConcat.append(chainDf)
+
+    newDf = pd.concat(dfsToConcat, axis=0)
+    pdbUtils.df2pdb(newDf, pdbFile)
+    return pdbFile
 
 #################################################################################
 def sort_out_histidine_names(protPdb: str) -> str:
@@ -690,9 +757,8 @@ def detect_disulphides(pdbFile: FilePath) -> List[str]:
     distanceMatrixDf = pd.DataFrame(np.sqrt(np.sum((sgCoords[:, np.newaxis, :] - sgCoords[np.newaxis, :, :])**2, axis=-1)),
                                    index=sgDf["RES_ID"].values, columns=sgDf["RES_ID"].values)
     
-    disulphidesDf = distanceMatrixDf.applymap(
-        lambda x: x < 3.0 and x != 0
-    )
+    ## vectorised comparison (DataFrame.applymap was removed in pandas 3)
+    disulphidesDf = (distanceMatrixDf < 3.0) & (distanceMatrixDf != 0)
 
 
     disulphidePairs = [
@@ -711,7 +777,8 @@ def make_amber_params(
     pdbFile: FilePath,
     outName: str,
     config : Dict,
-    ligandFileDict: Optional[Dict[str, Dict[str, str]]] = None
+    ligandFileDict: Optional = None,
+    nonCannonicalAminoAcidData: Optional= None
 ) -> Tuple[FilePath, FilePath, FilePath]:
     """
     Prepare the protein structure for simulations using Amber.
@@ -749,23 +816,38 @@ def make_amber_params(
         pdbFile = amberNumberedPdb
 
 
-    ## box geometry
-    boxGeometry: str = config["miscInfo"]["boxGeometry"]
-    if boxGeometry == "cubic":
-        solvateKeyword: str = "solvatebox"
-    elif boxGeometry == "octahedral":
-        solvateKeyword: str = "solvateoct"
+    ## MEMBRANE SYSTEMS: pack a lipid bilayer + water + salt around the protein
+    ## (protein residues come first in the packed PDB, so disulphide numbering above still holds)
+    membraneInfo: Optional[Dict] = config.get("membraneInfo", None)
+    if membraneInfo:
+        pdbFile, membraneBoxDims = drMembrane.build_membrane_system(pdbFile = pdbFile,
+                                                                    outDir = outDir,
+                                                                    config = config,
+                                                                    keepHeteroAtoms = bool(ligandFileDict))
+        os.chdir(outDir)
+        proteinForceField: str = membraneInfo.get("proteinForceField", "ff14SB")
+    else:
+        proteinForceField: str = "ff19SB"
+        ## box geometry
+        boxGeometry: str = config["miscInfo"]["boxGeometry"]
+        if boxGeometry == "cubic":
+            solvateKeyword: str = "solvatebox"
+        elif boxGeometry == "octahedral":
+            solvateKeyword: str = "solvateoct"
 
-    ## box size
-    boxSize: int = config["miscInfo"]["boxSize"]
+        ## box size
+        boxSize: int = config["miscInfo"]["boxSize"]
 
     # Write the TLEAP input file
     tleapInput: str = p.join(outDir, "TLEAP.in")
     with open(tleapInput, "w") as f:
         # Load Amber force fields and TIP3P water model
-        f.write("source leaprc.protein.ff19SB\n")
+        f.write(f"source leaprc.protein.{proteinForceField}\n")
         f.write("source leaprc.gaff2\n")
-        f.write("source leaprc.water.tip3p\n\n")
+        f.write("source leaprc.water.tip3p\n")
+        if membraneInfo:
+            f.write("source leaprc.lipid21\n")
+        f.write("\n")
 
         # Load Amber force fields for ions
         f.write("loadamberparams frcmod.ions1lm_126_tip3p\n")
@@ -784,15 +866,35 @@ def make_amber_params(
                 if p.isfile(ligLib):
                     f.write(f"loadoff {ligLib}\n")
 
+        for ncaaName, ncaaData in nonCannonicalAminoAcidData.items():
+            ncaaMol2: FilePath = ncaaData["mol2"]
+            ncaaFrcmod: FilePath = ncaaData["frcmod"]
+            ncaaLib: FilePath = ncaaData["lib"]
+            if p.isfile(ncaaMol2):
+                f.write(f"ncaa = loadmol2 {ncaaMol2}\n")
+            if p.isfile(ncaaFrcmod):
+                f.write(f"loadamberparams {ncaaFrcmod}\n")
+            if p.isfile(ncaaLib):
+                f.write(f"loadoff {ncaaLib}\n")
   
         # Load the protein structure
         f.write(f"mol = loadpdb {pdbFile}\n")
 
         # Solvate the protein and add ions
 
-        f.write(f"{solvateKeyword} mol TIP3PBOX {boxSize}\n")
-        f.write("addions mol Na+ 0\n")
-        f.write("addions mol Cl- 0\n")
+        if membraneInfo:
+            ## system is already solvated by PACKMOL-Memgen: set the rectangular box,
+            ## then neutralise any remaining charge by swapping random waters for ions
+            f.write(f"set mol box {{{membraneBoxDims[0]:.3f} {membraneBoxDims[1]:.3f} {membraneBoxDims[2]:.3f}}}\n")
+            f.write(f"addIonsRand mol {membraneInfo['cation']} 0\n")
+            f.write(f"addIonsRand mol {membraneInfo['anion']} 0\n")
+            nSaltPairs: int = drMembrane.get_salt_pairs(outDir)
+            if nSaltPairs > 0:
+                f.write(f"addIonsRand mol {membraneInfo['cation']} {nSaltPairs} {membraneInfo['anion']} {nSaltPairs}\n")
+        else:
+            f.write(f"{solvateKeyword} mol TIP3PBOX {boxSize}\n")
+            f.write("addions mol Na+ 0\n")
+            f.write("addions mol Cl- 0\n")
 
         ## make disulphide bonds
         for disulphideAtomPair in disulphideAtomPairs:
@@ -810,7 +912,8 @@ def make_amber_params(
     tleapOutput: FilePath = p.join(outDir, "TLEAP.out")
     amberParams: FilePath = p.join(outDir, f"{outName}.prmtop")
     tleapCommand: str = f"tleap -f {tleapInput} > {tleapOutput}"
-    run_with_log(tleapCommand, "System Parameterisation with TLEAP", amberParams)
+    leapLog: FilePath = p.join(outDir, "leap.log")
+    run_with_log(tleapCommand, "System Parameterisation with TLEAP", amberParams, leapLog)
 
     # Reset chain and residue IDs in Amber PDB file
     solvatedPdb: FilePath = p.join(outDir, solvatedPdb)
@@ -871,7 +974,8 @@ def change_cys_to_cyx(inPdb, disulphideAtomPairs):
 def run_with_log(
     command: str,
     stepName: str,
-    expectedOutput: Optional[str] = None
+    expectedOutput: Optional[str] = None,
+    debugFileToCheck: Optional[str] = None
 ) -> None:
     """
     Execute a command and log its output.
@@ -900,7 +1004,7 @@ def run_with_log(
             env = os.environ
         )
     except Exception as errorMessage:
-        drSplash.print_prep_failed(errorMessage, stepName)
+        drSplash.print_prep_failed(errorMessage, stepName, debugFileToCheck)
 
 
     # Log the command output

@@ -3,14 +3,15 @@ Automated workflow for running molecular dynamics simulations with Amber and Ope
 # :medical_symbol: README Contents :medical_symbol:
 
 1. **Installation**
-   - [GitHub Installation](#github-installation)
-   - [Pip Installation](#pip-installation)
+   - [Installation with uv](#medical_symbol-installation-medical_symbol)
+   - [Optional features](#optional-features)
 2. **Running drMD**: [Running **drMD** from the command line](#run-from-cmd-line) | [Running **drMD** as a Python Module](#run-from-python)
 3. **Config Syntax**
    - **Path Info**: [inputDir](#inputdir) | [outputDir](#outputdir)
    - **Hardware Info**: [platform](#platform) |[parallelCPU](#parallelcpu) | [subprocessCpus](#subprocesscpus)
    - **Misc Info**: [pH](#pH) | [firstAidMaxRetries](#firstaidmaxretries) | [boxGeometry](#boxgeometry) | [boxSize](#boxsize) | [writeMyMethodsSection](#writemymethodssection) | [skipPdbTriage](#skippdbtriage) | [trajectorySelections](#trajectoryselections)
    - **Ligand Info**: [ligandName](#ligandname) | [protons](#protons) | [charge](#charge) | [frcmod](#frcmod) | [mol2](#mol2)
+   - **Membrane Info**: [membraneInfo](#membraneinfo) | [lipids](#lipids) | [lipidRatio](#lipidratio) | [orientation](#orientation) | [saltConcentration](#saltconcentration) | [padding](#padding) | [waterThickness](#waterthickness) | [boxSizeXY](#boxsizexy) | [proteinForceField](#proteinforcefield)
    - **Simulation Info**: [stepName](#stepname) | [simulationType](#simulationtype) | [temperature](#temperature) | [temperatureRange](#temperaturerange) | [maxIterations](#maxiterations) | [duration](#duration) | [timestep](#timestep) | [logInterval](#loginterval)
    - **Aftercare Info**: 
      - **End Point Info**: [stepNames](#stepnamesendpoint) | [removeAtoms](#removeatomsendpoint)
@@ -25,86 +26,60 @@ Automated workflow for running molecular dynamics simulations with Amber and Ope
     - [Example 4: Using drMD default settings](#worked-example-4)
     - [Example 5: Metadynamics Simulation of Alanine Dipeptide](#worked-example-5)
     - [Example 6: Metadynamics Simulation of Chignolin Peptide](#worked-example-6)
+    - [Example 9: MD Simulation of a Membrane Protein](#worked-example-9)
 
-# :medical_symbol: GitHub Installation :medical_symbol:
-We recommend that you use the following steps to install **drMD**:
+# :medical_symbol: Installation :medical_symbol:
+**drMD** uses [uv](https://docs.astral.sh/uv/) for its Python dependencies and a small conda environment
+for the few programs that are not available on PyPI (AmberTools and OpenBabel).
+
 1. Clone this repository
 ```bash
 git clone https://github.com/wells-wood-research/drMD
+cd drMD
 ```
 
-2. Create conda environment using the environment.yaml file
+2. Install uv (once per machine), see [the uv docs](https://docs.astral.sh/uv/getting-started/installation/)
 ```bash
-conda env create -f environment.yaml
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-3. Activate conda environment
+3. Create the default **drMD** Python environment (Python 3.11+, created in `.venv`)
 ```bash
-conda activate drMD
+uv sync
 ```
 
-## :medical_symbol: Step-by-step installation :medical_symbol:
-You may instead wish to install the dependencies in a stepwise manner:
-1. Clone this repository
+4. Create the tools environment (AmberTools + OpenBabel) with micromamba, mamba or conda
 ```bash
-git clone https://github.com/wells-wood-research/drMD
+micromamba env create -f drMD_tools.yaml      # or: conda env create -f drMD_tools.yaml
 ```
+You do **not** need to activate this environment. **drMD** finds it by name (`drMD-tools`) and puts its programs on
+the `PATH` of every step it runs. To use an existing AmberTools installation instead, set
+`export DRMD_TOOLS_PREFIX=/path/to/that/env` (or `AMBERHOME`).
 
-2. Create and activate conda environment
+5. Check your installation
 ```bash
-conda create -n drMD python=3.10
+uv run python src/UtilitiesCloset/drDependencies.py
 ```
-```bash
-conda activate drMD
-```
-3. Install AmberTools (needs to be before OpenMM) with conda
-```bash
-conda install -c conda-forge ambertools=23
-``` 
-4. Install OpenMM with conda
-```bash
-conda install -c conda-forge openmm
-``` 
-5. Install OpenBabel with conda
-```bash
-conda install -c conda-forge openbabel
-```
-6. Install Pango with conda (optional, but can solve compatibility issues associated with *weasyprint*)
-```bash
-conda install -c conda-forge pango
-```
+This lists every **drMD** feature and whether its dependencies were found.
 
-7. Install other python libraries with pip
-```bash
-pip install -r requirements.txt
-```
+<a id="optional-features"></a>
+## :medical_symbol: Optional features :medical_symbol:
+The default environment runs standard **drMD** simulations. Features with extra dependencies are installed with
+`--extra` (several can be combined), for example:
 
-# :medical_symbol: Pip Installation :medical_symbol:
-If you want to integrate **drMD** into a python-based pipeline, you can install **drMD** with pip and use it as a python module:
+| Feature | Install | Needed for |
+|---|---|---|
+| CUDA (NVIDIA GPUs) | `uv sync --extra cuda12` (or `cuda13`, to match your driver) | `platform: CUDA` |
+| Membrane proteins | `uv sync --extra membrane` | `membraneInfo` (MemPrO orientation; PACKMOL-Memgen comes from `drMD_tools.yaml`) |
 
-1. Create and activate conda environment
-```bash
-conda create -n drMD python=3.10
-```
-```bash
-conda activate drMD
-```
-2. Install **drMD** with pip
-```bash
-pip install drMD
-```
-3. Install AmberTools (needs to be before OpenMM) with conda
-```bash
-conda install -c conda-forge ambertools=23
-``` 
-4. Install OpenMM with conda
-```bash
-conda install -c conda-forge openmm
-``` 
-5. Install OpenBabel with conda
-```bash
-conda install -c conda-forge openbabel
-```
+If your config uses a feature whose dependencies are missing, **drMD** stops before running anything and tells you the
+command that installs them.
+
+### Adding a new feature (for developers)
+1. Add an extra to `[project.optional-dependencies]` in `pyproject.toml` and run `uv lock`.
+2. Register the feature in `src/UtilitiesCloset/drDependencies.py` (`FEATURES`): its Python modules, its programs and a
+   function that says when a config needs it.
+3. Commit `pyproject.toml` and `uv.lock` together.
 
 <a id="running-drmd"></a>
 # :medical_symbol: Running **drMD** :medical_symbol:
@@ -114,16 +89,20 @@ Now that you have successfully set up the dependencies for **drMD**, you are nea
 <a id="run-from-cmd-line"></a>
 ## :brain: Running **drMD** from the command line
 
-If you have used the GitHub installation method, you can run **drMD** using the following command:
+From the **drMD** directory, run:
 
 ```bash
-python /path/to/drMD.py --config config.yaml
+uv run python src/drMD.py --config config.yaml
 ```
+(or activate the environment with `source .venv/bin/activate` and run `python src/drMD.py --config config.yaml`)
 <a id="run-as-python-module"></a>
 ## :brain: Running **drMD** as a python module
-If you have used the Pip installation method, you can import **drMD** as a python module, and as following:
+To call **drMD** from your own Python code, run it with the **drMD** environment (`uv run`, or the `.venv` python) and
+add the `src` directory to your path:
 
 ```python
+import sys
+sys.path.insert(0, "/path/to/drMD/src")
 import drMD
 
 myBatchConfig = "/path/to/config.yaml"
@@ -214,7 +193,9 @@ hardwareInfo:
   subprocessCpus: 2
 ```
 This will use CUDA to achieve GPU acceleration and run 16 simulations in parallel using 2 cores each for a total usage of 32 cores.
+
 ---
+
 <a id="miscinfo"></a>
 ## :brain: miscInfo
 This section allows you to set some general options for your simulations:
@@ -346,6 +327,83 @@ This `ligandInfo` tells **drMD** to expect two ligands: FMN and TPA. FMN has a f
 ---
 
 <a id="simulationinfo"></a>
+<a id="membraneinfo"></a>
+## :brain: membraneInfo
+*(bool or dict)* **Optional.** Add this section to tell **drMD** that your protein should be simulated in a lipid bilayer.
+
+The minimal membrane config is a single line:
+
+```yaml
+membraneInfo: True
+```
+
+This gives a POPC bilayer, 0.15 M NaCl, automatic orientation (MemPrO if installed, otherwise MEMEMBED) and the default membrane protocol (if you have not written a `simulationInfo` section).
+Any of the options below can be added to override a default; anything you leave out uses the default.
+
+**drMD** then:
+1. Protonates the protein as usual (pdb2pqr / propka)
+2. Orients the protein and packs lipids, water and salt around it with [PACKMOL-Memgen](https://doi.org/10.1021/acs.jcim.9b00269) (part of AmberTools)
+3. Parameterises the system with tleap using the AMBER Lipid21 lipid forcefield, ff14SB (default) for the protein and TIP3P water, in a rectangular box
+4. Runs NpT steps with a membrane barostat (x and y scaled together, z independently, zero surface tension)
+
+If `simulationInfo` is left out, **drMD** uses a default membrane protocol: restrained energy minimisation, 125 ps NVT heating (1 fs, 50 → 300 K),
+250 ps and 500 ps NpT equilibration while backbone and lipid head-group restraints are released, then 10 ns of production MD (4 fs, heavy protons).
+
+> :warning: `boxGeometry` and `boxSize` in miscInfo are ignored for membrane simulations.
+> pKa values from propka do not account for the membrane environment; if you need specific protonation states, protonate your protein yourself.
+
+<a id="lipids"></a>
+### :anatomical_heart: lipids
+*(str)* Lipid(s) for the bilayer, using PACKMOL-Memgen names (`packmol-memgen --available_lipids`). Default: `"POPC"`.
+Mixtures are separated by `:` (e.g. `"POPC:CHL1"`). Different upper and lower leaflets are separated by `//` (e.g. `"POPC:POPE//POPC"`, lower leaflet first).
+
+<a id="lipidratio"></a>
+### :anatomical_heart: lipidRatio
+*(str)* Relative amounts of each lipid, written in the same layout as `lipids` (e.g. `"9:1"` or `"3:1//1"`). Default: equal parts of every lipid.
+
+<a id="orientation"></a>
+### :anatomical_heart: orientation
+*(str)* How the protein is placed in the membrane. Default: `"auto"`.
+  - **"auto"** : uses MemPrO if it is installed, otherwise MEMEMBED; if the first method fails, the other is tried
+  - **"memembed"** : predicts the orientation with MEMEMBED (bundled with PACKMOL-Memgen). MEMEMBED assumes the N-terminus is on the cytoplasmic (lower, -z) side, so single-pass type-I proteins come out upside down. This does not matter for symmetric bilayers, but check the orientation if you use different upper and lower leaflets (MemPrO assigns the sidedness using the positive-inside rule)
+  - **"mempro"** : predicts the orientation with [MemPrO](https://github.com/ShufflerBardOnTheEdge/MemPrO) (installed with `uv sync --extra membrane`)
+  - **"preoriented"** : your PDB is already oriented (membrane normal along z, membrane centre at z = 0), e.g. a structure from the [OPM database](https://opm.phar.umich.edu). OPM dummy membrane atoms (`DUM`) and crystallographic waters are removed automatically (from a working copy; your input files are not changed). Detergent or lipid molecules from the crystal structure are not removed - delete them from your PDB before running.
+
+<a id="saltconcentration"></a>
+### :anatomical_heart: saltConcentration
+*(float)* Salt concentration in the water layers, in M. Default: `0.15`. Use `0` for counter-ions only. The salt is set with `cation` (`"Na+"` default, or `"K+"`) and `anion` (`"Cl-"`).
+
+<a id="padding"></a>
+### :anatomical_heart: padding
+*(float)* Minimum distance between the protein and the box edge in the membrane plane, in Å. Default: `15`.
+
+<a id="waterthickness"></a>
+### :anatomical_heart: waterThickness
+*(float)* Thickness of the water layer above and below the bilayer, in Å. Default: `17.5`.
+
+<a id="boxsizexy"></a>
+### :anatomical_heart: boxSizeXY
+*(float)* Fixes the box length in x and y (in Å) instead of using `padding`. Default: not set.
+
+<a id="proteinforcefield"></a>
+### :anatomical_heart: proteinForceField
+*(str)* `"ff14SB"` (default; the protein forcefield Lipid21 was developed with) or `"ff19SB"`.
+
+A membrane config with every option written out:
+
+```yaml
+membraneInfo:
+  lipids: POPC:CHL1
+  lipidRatio: "9:1"
+  orientation: auto
+  saltConcentration: 0.15
+  cation: Na+
+  anion: Cl-
+  padding: 15
+  waterThickness: 17.5
+  proteinForceField: ff14SB
+```
+
 ## :brain: simulationInfo
 This is the real meat and potatoes of the **drMD** config file. 
 
@@ -499,7 +557,9 @@ When creating restraints, metadynamics bias variables or running post-simulation
   - **"protein"** : This will select all protein atoms in your system
   - **"water"** : This will select all water molecules in your system
   - **"ions"**: This will select all ions in your system
-  - **"ligand"** : This will select all non-protein, non-water and non-ion atoms in your system
+  - **"ligand"** : This will select all non-protein, non-water, non-ion and non-lipid atoms in your system
+  - **"lipid"** : This will select all lipid atoms in your system (membrane simulations)
+  - **"lipid_headgroups"** : This will select the phosphorus atom of each lipid head group (useful for restraining a bilayer during equilibration)
   - **"custom"** : This will select all atoms that match the customSelection (see below)
 
 Example use of keywords in the selection dictionary:

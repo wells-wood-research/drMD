@@ -1,5 +1,6 @@
 ## BASIC PYTHON LIBRARIES
 import os
+import sys
 from os import path as p
 import numpy as np
 import yaml
@@ -18,9 +19,9 @@ from concurrent.futures.process import BrokenProcessPool
 
 ## CUSTOM DR MD MODULES
 from Triage import drConfigTriage, drPdbTriage, drConfigWriter
-from Surgery import drOperator
+from Surgery import drOperator, drMembrane
 from ExaminationRoom import  drCleanup, drLogger
-from UtilitiesCloset import drSplash, drMethodsWriter
+from UtilitiesCloset import drSplash, drMethodsWriter, drDependencies
 
 ## CLEAN CODE
 from typing import Optional, Dict, Tuple
@@ -53,6 +54,13 @@ def main(batchConfigYaml: Optional[FilePath] = None) -> None:
 
     batchConfig  = drConfigTriage.validate_config(batchConfig)
 
+    ## find AmberTools / OpenBabel (drMD-tools env) and check that every feature this config needs is installed
+    drDependencies.set_up_tool_paths()
+    dependencyProblems = drDependencies.check_dependencies(batchConfig)
+    if dependencyProblems:
+        print("\n\n".join(dependencyProblems))
+        sys.exit(1)
+
     ## unpack batchConfig into variables for this function
     outDir: DirectoryPath = batchConfig["pathInfo"]["outputDir"]
     yamlDir: DirectoryPath = p.join(outDir,"00_configs")
@@ -63,6 +71,12 @@ def main(batchConfigYaml: Optional[FilePath] = None) -> None:
     ## create logDir if it doesn't exist
     logDir: DirectoryPath = p.join(outDir, "00_drMD_logs")
     os.makedirs(logDir, exist_ok=True)
+
+    ## membrane simulations: work from cleaned copies of the input PDBs
+    ## (removes OPM/PPM dummy atoms and fills blank PDB columns; user files are not changed)
+    if batchConfig.get("membraneInfo"):
+        batchConfig = drMembrane.prepare_membrane_inputs(batchConfig)
+        pdbDir = batchConfig["pathInfo"]["inputDir"]
 
     skipPdbTriage = batchConfig["miscInfo"].get("skipPdbTriage", False)
     if not skipPdbTriage:

@@ -75,7 +75,7 @@ def run_metadynamics(prmtop: app.Topology,
     system: openmm.System = drRestraints.restraints_handler(system, prmtop, inpcrd, sim, saveFile, refPdb)
 
     # Add a Monte Carlo Barostat to maintain constant pressure
-    barostat: openmm.MonteCarloBarostat = openmm.MonteCarloBarostat(1.0*unit.atmospheres, sim["temperature"])  # Set pressure and temperature
+    barostat: openmm.Force = drSim.make_barostat(sim["temperature"], bool(config.get("membraneInfo", None)))  # 1 bar; membrane barostat for bilayers
     system.addForce(barostat)
     # Read metaDynamicsInfo from sim config
     metaDynamicsInfo: dict = sim["metaDynamicsInfo"]
@@ -141,7 +141,7 @@ def run_metadynamics(prmtop: app.Topology,
     # with open(endPointPdb, 'w') as output:
     #     app.pdbfile.PDBFile.writeFile(simulation.topology, state.getPositions(), output)
     ## reset the chain and residue ids to original
-    drFixer.reset_chains_residues(refPdb, endPointPdb)
+    drFixer.reset_chains_residues(refPdb, endPointPdb, config)
 
     ## create a PDB file with the same atoms as the trajectory
     trajectoryPdb = p.join(simDir, "trajectory.pdb")
