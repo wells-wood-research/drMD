@@ -244,10 +244,7 @@ def look_for_ncaa_params(resName, inputDir):
     frcmod = p.join(inputDir, f"{resName}.frcmod")
     mol2 = p.join(inputDir, f"{resName}.mol2")
     lib = p.join(inputDir, f"{resName}.lib")
-    if p.exists(frcmod) and p.exists(mol2) and p.exists(lib):
-        True
-    else:
-        False
+    return p.exists(frcmod) and p.exists(mol2) and p.exists(lib)
 #################################################################################################
 def check_for_missing_sidechains(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -> List[str]:
     """

@@ -147,9 +147,9 @@ def check_pathInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool
     ## validate outputDir
     outputDir = pathInfo.get("outputDir", None)
     if outputDir is None:
+        ## outputDir is created automatically, so the default (<current dir>/outputs) is safe to use
         config["pathInfo"]["outputDir"] = configDefaults["pathInfo"]["outputDir"]
         pathInfoDisorders["outputDir"] = "Automatic Default Used!"
-        pathInfoOk = False
     else:
         if not isinstance(Path(outputDir), PathLike):
             pathInfoDisorders["outputDir"] = "outputDir must be a PathLike string!"
@@ -538,12 +538,15 @@ def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
         disorders = {}
         disorders, stepName, simulationType, sharedOptionsOk, simulationWithDefaults  = check_shared_simulation_options(simulation, disorders)
         simulationInfoOk *= sharedOptionsOk
+        ## simulationType is case-insensitive ("NpT" == "NPT"); normalise once so later checks and drOperator agree
+        if isinstance(simulationWithDefaults.get("simulationType"), str):
+            simulationWithDefaults["simulationType"] = simulationWithDefaults["simulationType"].upper()
 
         ## if we don't have stepName, further checks wont work.
         if stepName is None:
             disorders["stepName"] = "stepName must be specified"
             simulationInfoDisorders[f"Unnamed_step_{str(counter+1)}"] = "stepName must be specified"
-            simulationInfo = False
+            simulationInfoOk = False
             continue
 
 
@@ -553,7 +556,7 @@ def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
             allStepsOk *= mdOptionsOk
         elif simulationWithDefaults["simulationType"] == "META":
             disorders, metaOptionsOk = check_metadynamics_options(simulationWithDefaults, disorders)
-            allStepsOk *+ metaOptionsOk
+            allStepsOk *= metaOptionsOk
         elif simulationWithDefaults["simulationType"] == "EM":
             disorders, emOptionsOk, simulationWithDefaults = check_em_options(simulationWithDefaults, disorders)
             allStepsOk *= emOptionsOk
@@ -601,7 +604,7 @@ def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, boo
         return disorders, False
     
     ## check each entry in restraintInfo
-
+    disorders["restraintInfo"] = {}
     for restraintIndex, info in enumerate(restraintInfo):
         if not isinstance(info, dict):
             disorders["restraintInfo"][f"restraint_{restraintIndex}"] = "each entry in restraintInfo must be a dictionary (see README for syntax!)"
@@ -643,8 +646,7 @@ def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, boo
                 if len(restraintParamProblems) > 0:
                     disorders["restraintInfo"][f"restraint_{restraintIndex}"] = restraintParamProblems
                     restraintInfofOk = False
-                else:
-                    disorders["restraintInfo"] = {}
+                elif f"restraint_{restraintIndex}" not in disorders["restraintInfo"]:
                     disorders["restraintInfo"][f"restraint_{restraintIndex}"] = None
 
     return disorders, restraintInfofOk
@@ -680,7 +682,7 @@ def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
     if collateVitalsReports is not None:
         if not isinstance(collateVitalsReports, bool):
             aftercareInfoDisorders["collateVitalsReports"] = "collateVitalsReports must be a boolean"
-            afterCareInfoOk = False
+            aftercareInfoOk = False
 
     return aftercareInfoDisorders, aftercareInfoOk
 
@@ -854,18 +856,13 @@ def check_ligandInfo(config: dict) -> Tuple[dict, bool]:
             continue
         ## check ligandName
         ligandName = ligand.get("ligandName", None)
-        if ligandName is None:
-            ligandInfoDisorders[f"ligand_{ligandIndex}"]["ligandName"] = "each ligand entry must have a ligandName entry as a unique string"
-            ligandInfoOk = False
-            ## set a temporary ligand name for reporting disorders
+        if ligandName is None or not isinstance(ligandName, str):
+            ## use a placeholder name for reporting disorders
             ligandName = f"ligand_{ligandIndex}"
-        else:
-            ligandInfoDisorders[ligandName] = {}
-        if not isinstance(ligandName, str):
-            ligandInfoDisorders[ligandName]["ligandName"] = "each ligand entry must have a ligandName entry as a unique string"
+            ligandInfoDisorders[ligandName] = {"ligandName": "each ligand entry must have a ligandName entry as a unique string"}
             ligandInfoOk = False
         else:
-            ligandInfoDisorders[ligandName]["ligandName"] = None
+            ligandInfoDisorders[ligandName] = {"ligandName": None}
 
         ## check boolean flags
         for argName in ["protons", "frcmod", "mol2"]:

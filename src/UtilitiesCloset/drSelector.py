@@ -88,8 +88,8 @@ def get_atom_indexes(selection: Dict, pdbFile: FilePath) -> List[int]:
             selectionConditions: list  = []
             ## for each selection key...
             for selctionKey in ["CHAIN_ID", "RES_NAME", "RES_ID", "ATOM_NAME"]:
-                ## "all" inputs create no condition
-                if selection[selctionKey] == "_":
+                ## "_" (or "all", which drConfigTriage also accepts) creates no condition
+                if selection[selctionKey] in ["_", "all"]:
                     continue
                 ## use list inputs to create a .isin() condition
                 if isinstance(selection[selctionKey], list):

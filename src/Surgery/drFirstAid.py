@@ -135,7 +135,7 @@ def firstAid_handler():
             if lastError:
                 raise lastError
             else:
-                raise "Unknown Error"
+                raise RuntimeError("firstAid failed without recording an error")
 
         return wrapper
     return decorator

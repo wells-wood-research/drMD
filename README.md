@@ -82,6 +82,10 @@ command that installs them.
 3. Commit `pyproject.toml` and `uv.lock` together.
 
 <a id="running-drmd"></a>
+## :medical_symbol: Agent skills :medical_symbol:
+
+The [`.claude/skills/`](.claude/skills/) folder contains skills that teach AI coding agents (Claude Code and other agents that read `SKILL.md` files) how to install drMD, write configs, prepare inputs, run and recover simulations, and use restraints, metadynamics, membranes and non-canonical amino acids. Claude Code picks them up automatically when started in this repository; see [`.claude/skills/README.md`](.claude/skills/README.md) for using them elsewhere.
+
 # :medical_symbol: Running **drMD** :medical_symbol:
 
 Now that you have successfully set up the dependencies for **drMD**, you are nearly ready to run some bimolecular simulations!

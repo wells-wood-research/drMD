@@ -191,6 +191,8 @@ def handle_exceptions(e, pdbName):
         functionName = 'Unknown'
         lineNumber = 'Unknown'
         lineOfCode = 'Unknown'
+        scriptName = 'Unknown'
+        fullTraceBack = []
     
     errorType = type(e).__name__
     errorData: dict = {
@@ -236,6 +238,7 @@ def run_parallel(batchConfig: Dict) -> None:
     ## add a dummy batch to be used for printing logging
     batchedArgsWithPos = [(["dummy"], -1)] + batchedArgsWithPos
 
+    botchedSimulations = []
     try:
         ## run simulations in parallel
         botchedSimulations = process_map(per_core_worker, batchedArgsWithPos, 

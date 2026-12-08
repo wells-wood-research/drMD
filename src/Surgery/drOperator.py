@@ -76,7 +76,8 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
     simulations = config["simulationInfo"]
     for i in range(len(simulations)):
         sim: dict = simulations[i]
-        simDir: str = p.join(outDir, sim["stepName"])
+        stepName: str = sim["stepName"]
+        simDir: str = p.join(outDir, stepName)
 
         saveFile = None
         # Decide whether to skip, resume, or start a new simulation
@@ -90,7 +91,6 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
 
         # Skip or resume simulation
         if skipResumeSim == "skip":
-            stepName: str = sim["stepName"]
             drLogger.log_info(f"Skipping {stepName} for run: {protName}", True)
             continue
         if skipResumeSim == "resume":
@@ -129,6 +129,8 @@ def choose_platform(config: Dict) -> openmm.Platform:
         platform=openmm.Platform.getPlatformByName("OpenCL")
     elif usePlatform == "CPU":
         platform=openmm.Platform.getPlatformByName("CPU")
+    else:
+        raise ValueError(f"Unknown platform '{config['hardwareInfo']['platform']}': use CUDA, OpenCL or CPU")
 
     return platform
 ###########################################################################################
