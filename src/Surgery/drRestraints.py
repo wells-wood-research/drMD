@@ -228,7 +228,7 @@ def create_angle_restraint(system: openmm.System, selection: list, parameters: D
 
     return system
 ###########################################################################################
-def create_torsion_restraint(system: openmm.System, selection: list, parameters: dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
+def create_torsion_restraint(system: openmm.System, selection: list, parameters: dict, kNumber: float, pdbFile: FilePath) -> openmm.System:
     """
     Creates a torsion restraint between four atoms for a given system.
 
@@ -236,18 +236,18 @@ def create_torsion_restraint(system: openmm.System, selection: list, parameters:
         system (openmm.System): The system to add the torsion restraint to.
         selection (str): The selection string specifying the atoms to be restrained.
         parameters (dict): The parameters dictionary containing the force constant and target torsion angle.
-        kNumber (int): The number used to identify the force constant parameter.
+        kNumber (float): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
 
     Returns:
         openmm.System: The system with the torsion restraint added.
     """
     ## create the torsion restraint object  
-    torsionRestraint: openmm.CustomTorsionForce = openmm.CustomTorsionForce(f"0.5*k{str(kNumber)}*(1-cos(theta-theta0))")
+    torsionRestraint: openmm.CustomTorsionForce = openmm.CustomTorsionForce(f"0.5*k{str(kNumber)}*min(dtheta, 2*pi-dtheta)^2; dtheta = abs(theta-phi0); pi = 3.1415926535")
     
     ## Add parameters: k for force constant, phi0 for desired torsion angle
     torsionRestraint.addPerTorsionParameter(f"k{str(kNumber)}")
-    torsionRestraint.addPerTorsionParameter("theta0")
+    torsionRestraint.addPerTorsionParameter("phi0")
     
     ## Add force to system
     system.addForce(torsionRestraint)
@@ -267,7 +267,6 @@ def create_torsion_restraint(system: openmm.System, selection: list, parameters:
                                 [kForceConstant, targetTorsion_degrees])
     
     return system
-
 
 ###########################################################################################
 def clear_all_restraints(saveXml: FilePath) -> None:
