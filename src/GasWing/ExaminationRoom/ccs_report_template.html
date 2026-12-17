@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CCS Report - {{ ccs_data.protein | default('N/A') }} / {{ ccs_data.stepName | default('N/A') }}</title>
+    <link rel="stylesheet" href="{{ cssHref | default('report_theme.css') }}">
+</head>
+<body>
+    <div class="page">
+        <div class="meta">
+            <div class="meta-card">
+                <span class="label">System</span>
+                <div class="value">{{ ccs_data.protein | default('N/A') }}</div>
+            </div>
+            <div class="meta-card">
+                <span class="label">Step</span>
+                <div class="value">{{ ccs_data.stepName | default('N/A') }}</div>
+            </div>
+            <div class="meta-card">
+                <span class="label">Gas Used</span>
+                <div class="value">{{ ccs_data.gas | default('N/A') }}</div>
+            </div>
+            <div class="meta-card">
+                <span class="label">Frames</span>
+                <div class="value">{{ ccs_data.nFrames | default('N/A') }}</div>
+            </div>
+            <div class="meta-card">
+                <span class="label">Raw CSV</span>
+                <div class="value">
+                    {% if ccs_data.rawCsv %}
+                    <div class="csv-actions">
+                        <a class="csv-download-btn" href="{{ ccs_data.rawCsv }}" target="_blank" rel="noopener" download>Open CSV</a>
+                    </div>
+                    {% else %}
+                    N/A
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        {% if ccs_data.ccsPlot or ccs_data.kmeansPlot or ccs_data.kdePlot %}
+        <div class="ccs-layout">
+            <div class="ccs-main">
+                <section class="section">
+                    <div class="section-head">
+                        <h2>CCS Plots</h2>
+                    </div>
+                    <div class="ccs-tabs" data-tab-group="ccs" role="tablist" aria-label="CCS plot tabs">
+                        {% set plots = [] %}
+                        {% if ccs_data.ccsPlot %}{% set _ = plots.append(("ccs-tab-time", "CCS Over Time", ccs_data.ccsPlot, "var(--cyan)")) %}{% endif %}
+                        {% if ccs_data.kmeansPlot %}{% set _ = plots.append(("ccs-tab-kmeans", "K-means Clustering", ccs_data.kmeansPlot, "var(--magenta)")) %}{% endif %}
+                        {% if ccs_data.kdePlot %}{% set _ = plots.append(("ccs-tab-kde", "CCS Density", ccs_data.kdePlot, "var(--green)")) %}{% endif %}
+                        {% for tabId, tabLabel, plotSrc, tabColor in plots %}
+                        <button type="button" class="ccs-tab-btn{% if loop.first %} active{% endif %}" style="--ch: {{ tabColor }}" role="tab" aria-selected="{% if loop.first %}true{% else %}false{% endif %}" data-tab-target="{{ tabId }}">{{ tabLabel }}</button>
+                        {% endfor %}
+                    </div>
+                    <div class="ccs-tab-panels" data-tab-panels="ccs">
+                        {% for tabId, tabLabel, plotSrc, tabColor in plots %}
+                        <div class="ccs-tab-panel{% if loop.first %} active{% endif %}" id="{{ tabId }}" role="tabpanel">
+                            <div class="plot-frame plot-preview">
+                                <iframe class="embedded-plot-frame" src="{{ plotSrc }}" title="{{ tabLabel }}" loading="{% if loop.first %}eager{% else %}lazy{% endif %}"></iframe>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </section>
+            </div>
+
+            <div class="ccs-side">
+                <section class="section">
+                    <div class="section-head">
+                        <h2>Binary Pixel Map</h2>
+                    </div>
+                    <div class="ccs-pixel-map-viewer">
+                        {% if ccs_data.pixelMaps %}
+                        <div class="ccs-pixel-map-viewer-header">
+                            <h3>Current Frame</h3>
+                            <span class="ccs-pixel-map-viewer-label" id="ccsPixelMapLabel">{{ ccs_data.pixelMaps[0].label }}</span>
+                        </div>
+                        <div class="ccs-pixel-map-image-wrap">
+                            <img id="ccsPixelMapImage" src="{{ ccs_data.pixelMaps[0].image }}" alt="Binary pixel map of the selected frame">
+                        </div>
+                        <div class="ccs-pixel-map-viewer-note">
+                            Hover or click a point in the CCS or K-means plot to show its frame.
+                            <a id="ccsPixelMapDownload" class="report-link" href="{{ ccs_data.pixelMaps[0].download }}" download>Download file</a>
+                        </div>
+                        <!-- token -> image / raw file; read by the script below -->
+                        <div id="ccsPixelMapIndex" hidden>
+                            {% for item in ccs_data.pixelMaps %}
+                            <a class="pm-image" data-token="{{ item.token }}" data-label="{{ item.label }}" href="{{ item.image }}"></a>
+                            <a class="pm-download" data-token="{{ item.token }}" href="{{ item.download }}"></a>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="empty-state">No binary pixel map files were available for this report.</div>
+                        {% endif %}
+                    </div>
+                </section>
+            </div>
+        </div>
+        {% else %}
+        <div class="section">
+            <div class="empty-state">No CCS data available for this report.</div>
+        </div>
+        {% endif %}
+    </div>
+
+    <script>
+        (function () {
+            // Generic tab switcher: .{prefix}-tabs buttons toggle sibling .{prefix}-tab-panels panels
+            document.querySelectorAll('[data-tab-group]').forEach(function (strip) {
+                var panels = strip.parentElement.querySelector('[data-tab-panels="' + strip.getAttribute('data-tab-group') + '"]');
+                if (!panels) { return; }
+                strip.querySelectorAll('[data-tab-target]').forEach(function (button) {
+                    button.addEventListener('click', function () {
+                        var targetId = button.getAttribute('data-tab-target');
+                        strip.querySelectorAll('[data-tab-target]').forEach(function (other) {
+                            var isActive = other === button;
+                            other.classList.toggle('active', isActive);
+                            other.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                        });
+                        Array.prototype.forEach.call(panels.children, function (panel) {
+                            panel.classList.toggle('active', panel.id === targetId);
+                        });
+                    });
+                });
+            });
+        })();
+    </script>
+
+    <script>
+        (function () {
+            var image = document.getElementById('ccsPixelMapImage');
+            var label = document.getElementById('ccsPixelMapLabel');
+            var download = document.getElementById('ccsPixelMapDownload');
+            if (!image) { return; }
+
+            // getAttribute keeps the relative href exactly as written, so it works from any location
+            var byToken = {};
+            document.querySelectorAll('#ccsPixelMapIndex .pm-image').forEach(function (link) {
+                byToken[link.getAttribute('data-token')] = {
+                    image: link.getAttribute('href'),
+                    label: link.getAttribute('data-label')
+                };
+            });
+            document.querySelectorAll('#ccsPixelMapIndex .pm-download').forEach(function (link) {
+                var item = byToken[link.getAttribute('data-token')];
+                if (item) { item.download = link.getAttribute('href'); }
+            });
+
+            var current = null;
+            function show(token) {
+                var item = byToken[String(token)];
+                if (!item || token === current) { return; }
+                current = token;
+                image.src = item.image;
+                if (label) { label.textContent = item.label; }
+                if (download) { download.href = item.download || item.image; }
+            }
+
+            window.addEventListener('message', function (event) {
+                var data = event && event.data;
+                if (data && data.type === 'ccs-frame-hover') { show(data.frameToken); }
+            });
+        })();
+    </script>
+</body>
+</html>

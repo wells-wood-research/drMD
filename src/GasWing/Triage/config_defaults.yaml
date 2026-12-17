@@ -1,0 +1,24 @@
+pathInfo:
+  inputDir: pwd
+  outputDir: pwd
+
+hardwareInfo:
+  parallelCPU: 1
+  platform: CPU
+  subprocessCpus: 1
+
+miscInfo:
+  forcefield: 
+    protein: a19SB
+    water: Tip3p
+  pH: 7
+  chargeMethod: simple
+  charge: null   ## null = keep the native charge; 0 = neutral
+  firstAidMaxRetries: 10
+  writeMyMethodsSection: True
+  skipPdbTriage: False
+  trajectorySelections:
+  - selection:
+      keyword: all
+    
+  

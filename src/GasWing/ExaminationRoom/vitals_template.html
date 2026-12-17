@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vitals Report</title>
+    <link rel="stylesheet" href="{{ cssHref | default('report_theme.css') }}">
+</head>
+<body>
+    <div class="page">
+        {% if vitals_data %}
+        <div class="meta">
+            <div class="meta-card">
+                <span class="label">System</span>
+                <div class="value">{{ vitals_data.systemName | default('N/A') }}</div>
+            </div>
+            <div class="meta-card">
+                <span class="label">Step</span>
+                <div class="value">{{ vitals_data.stepName | default('N/A') }}</div>
+            </div>
+            <div class="meta-card">
+                <span class="label">Frames</span>
+                <div class="value">{{ vitals_data.nFrames | default('N/A') }}</div>
+            </div>
+            <div class="meta-card">
+                <span class="label">Raw CSV</span>
+                <div class="value">
+                    {% if vitals_data.reportCsvLink %}
+                    <div class="csv-actions">
+                        <a class="csv-download-btn" href="{{ vitals_data.reportCsvLink }}" target="_blank" rel="noopener" download>
+                            Open CSV
+                        </a>
+                    </div>
+                    {% else %}
+                    N/A
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="vitals-layout">
+            <div class="vitals-main">
+                <section class="section">
+                    <div class="section-head">
+                        <h2>Vitals Traces</h2>
+                    </div>
+
+                    <div class="vitals-tabs" data-tab-group="vitals" role="tablist" aria-label="Vitals metric tabs">
+                        {% for metric in vitals_data.metricPlots %}
+                        <button
+                            type="button"
+                            class="vitals-tab-btn{% if loop.first %} active{% endif %}"
+                            style="--ch: {{ metric.color }}"
+                            role="tab"
+                            aria-selected="{% if loop.first %}true{% else %}false{% endif %}"
+                            data-tab-target="vitals-tab-{{ loop.index0 }}"
+                        >
+                            {{ metric.label }}
+                        </button>
+                        {% endfor %}
+                    </div>
+
+                    <div class="vitals-tab-panels" data-tab-panels="vitals">
+                        {% for metric in vitals_data.metricPlots %}
+                        <section
+                            class="vitals-tab-panel{% if loop.first %} active{% endif %}"
+                            id="vitals-tab-{{ loop.index0 }}"
+                            role="tabpanel"
+                        >
+                            <div class="plot-frame plot-preview">
+                                <iframe
+                                    class="embedded-plot-frame"
+                                    src="{{ metric.plotPath }}"
+                                    title="{{ metric.label }} plot preview"
+                                    loading="{% if loop.first %}eager{% else %}lazy{% endif %}"
+                                ></iframe>
+                            </div>
+                        </section>
+                        {% endfor %}
+                    </div>
+                </section>
+            </div>
+
+            <div class="vitals-side">
+                <section class="section simulation-info">
+                    <div class="section-head">
+                        <h2>Simulation Info</h2>
+                    </div>
+                    <div class="simulation-info-stack">
+                        <div class="info-panel">
+                            <div class="info-panel-head">Convergence</div>
+                            <div class="info-grid">
+                                {% for metric in vitals_data.metricPlots %}
+                                <div class="info-row{% if metric.diagnosis == '✘' %} alarm{% endif %}" style="--ch: {{ metric.color }}">
+                                    <h3>{{ metric.label }}</h3>
+                                    <p>{{ metric.diagnosis | default('N/A') }}</p>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+
+                        <div class="info-panel">
+                            <div class="info-panel-head">Run Time Summary</div>
+                            <div class="info-grid summary-grid">
+                                {% for row in vitals_data.timeSummaryRows %}
+                                <div class="info-row">
+                                    <h3>{{ row.label }}</h3>
+                                    <p>{{ row.value | default('N/A') }}</p>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+        {% else %}
+        <div class="empty-state">No vitals data available for this report.</div>
+        {% endif %}
+    </div>
+
+    <script>
+        (function () {
+            // Generic tab switcher: .{prefix}-tabs buttons toggle sibling .{prefix}-tab-panels panels
+            document.querySelectorAll('[data-tab-group]').forEach(function (strip) {
+                var panels = strip.parentElement.querySelector('[data-tab-panels="' + strip.getAttribute('data-tab-group') + '"]');
+                if (!panels) { return; }
+                strip.querySelectorAll('[data-tab-target]').forEach(function (button) {
+                    button.addEventListener('click', function () {
+                        var targetId = button.getAttribute('data-tab-target');
+                        strip.querySelectorAll('[data-tab-target]').forEach(function (other) {
+                            var isActive = other === button;
+                            other.classList.toggle('active', isActive);
+                            other.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                        });
+                        Array.prototype.forEach.call(panels.children, function (panel) {
+                            panel.classList.toggle('active', panel.id === targetId);
+                        });
+                    });
+                });
+            });
+        })();
+    </script>
+</body>
+</html>
