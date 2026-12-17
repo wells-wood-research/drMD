@@ -66,10 +66,11 @@ def initialise_simulation(prmtop: app.AmberPrmtopFile,
         drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "heavyProtons", True)
         protonMass = 1.00784 * 4 * unit.amu
         ## check to see if a large timestep has been used
-        timestep = sim["timestep"].value_in_unit(unit.femtoseconds)
-        if timestep <= 2:
+        ## (energy minimisation steps have no timestep)
+        timestep = sim.get("timestep")
+        if unit.is_quantity(timestep) and timestep.value_in_unit(unit.femtoseconds) <= 2:
             drLogger.log_info("WARNING: Timestep is too small for heavy protons", True, True)
-            drLogger.log_info("WARNING: Use at least 2 fs to get a faster simulation", True, True)
+            drLogger.log_info("WARNING: Use more than 2 fs to get a faster simulation", True, True)
 
     else:
         protonMass = 1.00784 * unit.amu
@@ -190,10 +191,10 @@ def process_sim_data(sim: Dict) -> Dict:
             if not unit.is_quantity(sim["temperature"]):
                 sim["temperature"] = float(sim["temperature"]) * unit.kelvin
         elif "temperatureRange" in sim:
-            tempRange = [val if unit.is_quantity(val) else float(val) * unit.kelvin for val in sim["temperatureRange"]]
-            if len(tempRange) == 0:
+            temperatures = [val if unit.is_quantity(val) else float(val) * unit.kelvin for val in sim["temperatureRange"]]
+            if len(temperatures) == 0:
                 raise ValueError("temperatureRange is empty")
-            sim["temperatureRange"] = tempRange
+            sim["temperatureRange"] = temperatures
     except (ValueError, TypeError) as error:
         raise drRestraints.ConfigError(f"Could not read temperature/temperatureRange in simulation step {sim.get('stepName')}: {error}") from error
 
@@ -240,15 +241,15 @@ def init_reporters(simDir: str,
     ## dcdFile is the trajectory of the simulation
     dcdFile: str = p.join(simDir, "trajectory.dcd")
     ## get an subset of atoms that will have their trajectory saved
-    dcdAtomSelection = []
+    dcdAtomIndexes = []
     for selection in dcdAtomSelections:
-        dcdAtomSelection.extend(drSelector.get_atom_indexes(selection["selection"], refPdb))
+        dcdAtomIndexes.extend(drSelector.get_atom_indexes(selection["selection"], refPdb))
     # convert to numpy array
-    dcdAtomSelection = np.array(dcdAtomSelection)
+    dcdAtomIndexes = np.array(dcdAtomIndexes)
     ## create a mdtraj trajectory reporter
     dcdTrajectoryReporter: mdtraj.reporters.DCDReporter = mdtraj.reporters.DCDReporter(dcdFile,
                                                               reportInterval,
-                                                              dcdAtomSelection)
+                                                              dcdAtomIndexes)
     ## chkFile works as a checkpoint so that the simulation can be resumed if something goes wrong
     chkFile: str = p.join(simDir, "checkpoint.chk")
     chkReporter: app.CheckpointReporter = app.CheckpointReporter(file = chkFile, reportInterval = reportInterval, writeState = False)
@@ -320,7 +321,7 @@ def load_simulation_state(simulation: app.Simulation, saveFile: FilePath,
     return simulation
 ###########################################################################################
 @drLogger.monitor_progress_decorator()
-# @drFirstAid.firstAid_handler()
+# @drFirstAid.first_aid_handler()
 @drCheckup.check_up_handler()
 def run_molecular_dynamics(prmtop: app.AmberPrmtopFile,
                            inpcrd: app.AmberInpcrdFile,

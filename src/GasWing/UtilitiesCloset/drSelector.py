@@ -69,9 +69,9 @@ def get_atom_indexes(selection: Dict, pdbFile: FilePath) -> List[int]:
         atomIndexes: List[int] =  ligandDf.index.tolist()
     elif selection["keyword"] == "custom":
         # Find indexes for whole residue selections
-        customSelection: List[Dict] = selection["customSelection"]
+        customSelections: List[Dict] = selection["customSelection"]
         ## check for "all" selections in selectionSytax
-        for selection in customSelection:
+        for selection in customSelections:
             ## init empty list to store conditions
             selectionConditions: list  = []
             ## for each selection key...

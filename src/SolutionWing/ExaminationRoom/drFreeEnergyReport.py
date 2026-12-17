@@ -78,11 +78,15 @@ def create_free_energy_report(stepDir: DirectoryPath, sim: Dict) -> Optional[Fil
     cssHref: str = drReportAssets.copy_report_css(stepDir)
 
     minIndex = np.unravel_index(np.nanargmin(freeEnergy), freeEnergy.shape)[::-1]
+    ## drSim converts the temperature to an OpenMM Quantity (kelvin) before the report is written
+    temperature = sim.get("temperature", "N/A")
+    temperature = getattr(temperature, "_value", temperature)
+    temperatureText: str = f"{temperature:g} K" if isinstance(temperature, (int, float)) else str(temperature)
     summaryRows: List[Dict[str, str]] = [
         {"label": "Height", "value": str(sim["metaDynamicsInfo"].get("height", "N/A"))},
         {"label": "Bias Factor", "value": str(sim["metaDynamicsInfo"].get("biasFactor", "N/A"))},
         {"label": "Frequency", "value": str(sim["metaDynamicsInfo"].get("frequency", "N/A"))},
-        {"label": "Temperature", "value": f"{sim.get('temperature', 'N/A')} K"},
+        {"label": "Temperature", "value": temperatureText},
         {"label": "Max ΔG", "value": f"{np.nanmax(freeEnergy):.2f} kJ/mol"},
     ]
     for axis, idx in zip(biasAxes, minIndex):

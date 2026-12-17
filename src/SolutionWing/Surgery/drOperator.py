@@ -17,7 +17,7 @@ from ExaminationRoom import drLogger
 from typing import Dict, Callable
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 #####################################################################################
-def drMD_protocol(configYaml: FilePath) -> None:
+def drmd_protocol(configYaml: FilePath) -> None:
     """
     Run the drMD protocol for a given configuration file.
 
@@ -36,24 +36,24 @@ def drMD_protocol(configYaml: FilePath) -> None:
     outDir: str = config["pathInfo"]["outputDir"]
     os.makedirs(outDir, exist_ok=True)
     # Prepare the protocol
-    solvatedPdb, inputCoords, amberParams = drPrep.prep_protocol(config)
+    solvatedPdb, inputCoordFile, amberParamFile = drPrep.prep_protocol(config)
 
     # Run the simulation
     run_simulation(config = config,
                     outDir = outDir,
-                      inputCoords = inputCoords,
-                        amberParams = amberParams,
+                      inputCoordFile = inputCoordFile,
+                        amberParamFile = amberParamFile,
                           pdbFile = solvatedPdb)
 ###########################################################################################
-def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str, pdbFile: str) -> None:
+def run_simulation(config: dict, outDir: str, inputCoordFile: str, amberParamFile: str, pdbFile: str) -> None:
     """
     Run the simulation according to the given configuration.
 
     Args:
         config (dict): The configuration dictionary.
         outDir (str): The output directory.
-        inputCoords (str): The path to the input coordinates file.
-        amberParams (str): The path to the Amber parameters file.
+        inputCoordFile (str): The path to the input coordinates file.
+        amberParamFile (str): The path to the Amber parameters file.
         pdbFile (str): The path to the PDB file.
 
     Returns:
@@ -66,8 +66,8 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
     platform = choose_platform(config)
 
     # Load Amber files and create system
-    prmtop: app.Topology = app.AmberPrmtopFile(amberParams)
-    inpcrd: app.InpcrdFile = app.AmberInpcrdFile(inputCoords)
+    prmtop: app.Topology = app.AmberPrmtopFile(amberParamFile)
+    inpcrd: app.InpcrdFile = app.AmberInpcrdFile(inputCoordFile)
 
     # Loop over simulations
     simulations = config["simulationInfo"]
@@ -101,7 +101,7 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
 
         firstAidMaxRetries = config["miscInfo"]["firstAidMaxRetries"]
         if firstAidMaxRetries > 0 and not sim["simulationType"] == "EM":
-            simulationFunction = drFirstAid.firstAid_handler()(simulationFunction)
+            simulationFunction = drFirstAid.first_aid_handler()(simulationFunction)
 
         try:
             saveFile = simulationFunction(prmtop=prmtop,
@@ -216,7 +216,6 @@ def skip_resume_or_simulate(simDir: str, simulations: list, i: int, outDir: str)
         if p.isfile(saveChk):
             return "resume", saveChk
         else:
-            # rmtree(simDir)
             ## first step: nothing to load, start from the input coordinates
             if i == 0:
                 return "simulate", None

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compute a protein convex hull and solvent-accessible surface area (SASA) from a PDB file."""
+"""CCS analysis of gas-phase trajectories with ShadowScreen: per-frame CCS, CCS clustering and the CCS report."""
 
 import subprocess
 import shutil
@@ -79,17 +79,17 @@ def representation_flags(representation: Optional[str]) -> List[str]:
 def run_shadowscreen(arguments: List[str]) -> subprocess.CompletedProcess:
     """Run the ShadowScreen binary with the given arguments, raising a clear error if it fails."""
     ensure_shadowscreen_executable()
-    shadowScreenCommand: List[str] = [SHADOWSCREEN_EXE] + [str(arg) for arg in arguments]
+    shadowScreenArgs: List[str] = [SHADOWSCREEN_EXE] + [str(arg) for arg in arguments]
     try:
         return subprocess.run(
-            shadowScreenCommand,
+            shadowScreenArgs,
             capture_output=True,
             check=True,
             text=True,
             env=os.environ,
         )
     except subprocess.CalledProcessError as exc:
-        raise RuntimeError(f"ShadowScreen failed ({' '.join(shadowScreenCommand)}): {exc.stderr or exc.stdout}") from exc
+        raise RuntimeError(f"ShadowScreen failed ({' '.join(shadowScreenArgs)}): {exc.stderr or exc.stdout}") from exc
 
 
 def correct_ccs(ccsRaw: float, probe: Optional[str] = None) -> float:
@@ -105,7 +105,7 @@ def visualise_shadow(pdbFile, probe: str) -> float:
     from PIL import Image, ImageOps
     outDir= p.dirname(pdbFile)
     pdbName= p.basename(pdbFile).removesuffix(".pdb")
-    output_image_path = p.join(outDir, f"{pdbName}_shadow.gif")
+    outputImagePath = p.join(outDir, f"{pdbName}_shadow.gif")
     shadowDir= outDir+"/debug_shadows"
     ## --ccs keeps stdout to the CCS value; --debug writes debug_shadows/<pdbName>_rot_NNN.ppm
     run_shadowscreen([pdbFile, "250", "0.3", "--gas", probe, "--output-dir", outDir, "--debug", "--smooth", "--ccs"])
@@ -114,9 +114,9 @@ def visualise_shadow(pdbFile, probe: str) -> float:
     ppmFiles.sort(key=lambda x: int(x.split("_")[-1].split(".")[0]))
     
     invertedFrames = []
-    for image_path in ppmFiles:
+    for imagePath in ppmFiles:
         # Open inside a context manager to ensure the file handle closes properly
-        with Image.open(image_path) as img:
+        with Image.open(imagePath) as img:
             img.load() # <-- CRITICAL: Forces Pillow to read the raw pixel data into RAM instantly
             rgbImg = img.convert("RGB")
             invertedRgb = ImageOps.invert(rgbImg)
@@ -126,7 +126,7 @@ def visualise_shadow(pdbFile, probe: str) -> float:
 
     if invertedFrames:
         invertedFrames[0].save(
-            output_image_path,
+            outputImagePath,
             format="GIF",
             save_all=True,
             append_images=invertedFrames[1:],
@@ -136,15 +136,15 @@ def visualise_shadow(pdbFile, probe: str) -> float:
 
     normalFrames= []
     clusterNumber= pdbName.removesuffix(".pdb").split("_")[-1]
-    output_image_path = p.join(outDir, f"cluster_{clusterNumber}.gif")
-    for image_path in ppmFiles:
+    outputImagePath = p.join(outDir, f"cluster_{clusterNumber}.gif")
+    for imagePath in ppmFiles:
         # Open inside a context manager to ensure the file handle closes properly
-        with Image.open(image_path) as img:
+        with Image.open(imagePath) as img:
             img.load() # <-- CRITICAL: Forces Pillow to read the raw pixel data into RAM instantly
             normalFrames.append(img) # Safely stored entirely in memory
     if normalFrames:
         normalFrames[0].save(
-            output_image_path,
+            outputImagePath,
             format="GIF",
             save_all=True,
             append_images=normalFrames[1:],
@@ -156,7 +156,7 @@ def visualise_shadow(pdbFile, probe: str) -> float:
     # Now it is 100% safe to clear the directory, as Python no longer relies on the disk files
     shutil.rmtree(shadowDir, ignore_errors=True)
     shutil.rmtree(outDir + "/debug_gifs", ignore_errors=True)
-    return output_image_path
+    return outputImagePath
 
 
 def main(pdbFile, representation, probe, rotations, resolution) -> float:
@@ -246,8 +246,8 @@ def ppm_to_bitmap(width, height, pixels, threshold=128):
     threshold = int(threshold)
 
     out = bytearray()
-    current_byte = 0
-    bit_count = 0
+    currentByte = 0
+    bitCount = 0
 
     for value in pixels:
         # Ensure we have an integer
@@ -256,28 +256,28 @@ def ppm_to_bitmap(width, height, pixels, threshold=128):
         # Threshold to binary
         bit = 1 if value >= threshold else 0
 
-        current_byte = (current_byte << 1) | bit
-        bit_count += 1
+        currentByte = (currentByte << 1) | bit
+        bitCount += 1
 
-        if bit_count == 8:
-            out.append(current_byte)
-            current_byte = 0
-            bit_count = 0
+        if bitCount == 8:
+            out.append(currentByte)
+            currentByte = 0
+            bitCount = 0
 
     # Pad the final byte if necessary
-    if bit_count:
-        current_byte <<= (8 - bit_count)
-        out.append(current_byte)
+    if bitCount:
+        currentByte <<= (8 - bitCount)
+        out.append(currentByte)
 
     return bytes(out)
 
-def _find_max_ccs_debug_ppm(output_dir: str, pdb_base_name: str) -> str:
+def _find_max_ccs_debug_ppm(outputDir: str, pdbBaseName: str) -> str:
     """
     Locate the max-CCS PPM written by ShadowScreen --save-max.
     The binary names it <pdbName>_max_ccs_rot_NNN.ppm; <pdbName>_max_ccs.ppm is also accepted.
     """
-    prefix = f"{pdb_base_name}_max_ccs"
-    for root, _, files in os.walk(output_dir):
+    prefix = f"{pdbBaseName}_max_ccs"
+    for root, _, files in os.walk(outputDir):
         for filename in files:
             if not filename.lower().endswith(".ppm"):
                 continue
@@ -304,7 +304,9 @@ def get_frame_shadow(pdbFile, representation, probe):
     pdbName = pdbBaseName
     framePpm = _find_max_ccs_debug_ppm(shadowOutDir, pdbBaseName)
     if not framePpm or not p.isfile(framePpm):
-        raise FileNotFoundError(f"Shadow debug image not found for {pdbFile} under {shadowOutDir}. Generated files: {os.listdir(shadowOutDir) if os.path.isdir(shadowOutDir) else 'n/a'}")
+        generatedFiles = os.listdir(shadowOutDir) if os.path.isdir(shadowOutDir) else "n/a"
+        shutil.rmtree(shadowOutDir, ignore_errors=True)
+        raise FileNotFoundError(f"Shadow debug image not found for {pdbFile} under {shadowOutDir}. Generated files: {generatedFiles}")
 
     width, height, pixels = read_image(framePpm)
 
@@ -317,8 +319,6 @@ def get_frame_shadow(pdbFile, representation, probe):
         f.write(height.to_bytes(4, "little"))
         f.write(bitmap)
     shutil.rmtree(shadowOutDir, ignore_errors=True)
-if __name__ == "__main__":
-    main()
 
 
 ######################################################################################################
@@ -365,10 +365,10 @@ def plot_ccs_shadow_data(csvFile, gas: str, logTimeUnit: str) -> None:
     ax.legend()
     ax.grid()
     fig.tight_layout()
-    output_path = "CCSAnalysisOverTime".join(csvFile.split(".")[:-1]) + ".svg"
-    fig.savefig(output_path, dpi=300)
+    outputPath = p.splitext(csvFile)[0] + "_CCSAnalysisOverTime.svg"
+    fig.savefig(outputPath, dpi=300)
     plt.close(fig)
-    return output_path
+    return outputPath
 ######################################################################################################
 def cluster_ccs_shadow_data(
     csvFile,
@@ -391,16 +391,16 @@ def cluster_ccs_shadow_data(
         )
         return None
 
-    max_allowed_k = min(24, len(ccsArray) - 1)
-    if max_allowed_k < 2:
+    maxAllowedK = min(24, len(ccsArray) - 1)
+    if maxAllowedK < 2:
         bestK = 1
     else:
         bestK = drClusterizer.find_best_k_with_silhouette(ccsArray)
-        bestK = max(2, min(bestK, max_allowed_k))
+        bestK = max(2, min(bestK, maxAllowedK))
 
     kmeans = KMeans(n_clusters=bestK, random_state=42)
-    cluster_labels = kmeans.fit_predict(ccsArray)
-    kmeans_centers = kmeans.cluster_centers_
+    clusterLabels = kmeans.fit_predict(ccsArray)
+    kmeansCenters = kmeans.cluster_centers_
 
     os.makedirs(clusterDir, exist_ok=True)
     existingClusterPdbs = [
@@ -417,12 +417,13 @@ def cluster_ccs_shadow_data(
         outDir=clusterDir,
         traj=trajectory,
         protName=str(proteinName.removeprefix("/")),
+        kmeansModel=kmeans,
     )
     if savePlots is True:
         plot_kmeans_distribution(
             ccsArray,
-            cluster_labels,
-            kmeans_centers,
+            clusterLabels,
+            kmeansCenters,
             clusterDir,
             proteinName,
             gas,
@@ -492,9 +493,9 @@ def plot_kmeans_distribution(
     cbar = fig.colorbar(scatter, ax=ax)
     cbar.set_label("Cluster label")
 
-    output_path = p.join(outDir, f"{proteinName.removeprefix('/')}__kmeans_ccs_distribution.svg")
+    outputPath = p.join(outDir, f"{proteinName.removeprefix('/')}__kmeans_ccs_distribution.svg")
     fig.tight_layout()
-    fig.savefig(output_path, dpi=300)
+    fig.savefig(outputPath, dpi=300)
     plt.close(fig)
 
 
@@ -510,11 +511,11 @@ def process_ccs_frame_chunk(frameArgs: tuple):
     for timeStep in frameIndices:
         universe.trajectory[timeStep]
         trajPdb = p.join(ccsDir, f"{timeStep}.pdb")
-        Rg = universe.atoms.radius_of_gyration()
+        rg = universe.atoms.radius_of_gyration()
         universe.atoms.write(trajPdb)
         ccs= main(trajPdb, model, gas, str(CCS_ROTATIONS), str(CCS_RESOLUTION))
         ## DCDReporter writes its first frame at step = logInterval, so frame i is at (i+1) * interval (as in vitals/RMSD)
-        results.append(((timeStep + 1) * logTimeStep, ccs, Rg))
+        results.append(((timeStep + 1) * logTimeStep, ccs, rg))
 
     return results
 
@@ -612,9 +613,9 @@ def calculate_ccs_for_protein(proteinArgs: tuple) -> None:
             allResults = [row for chunkResult in chunkResults for row in chunkResult]
 
             with open(p.join(ccsDir, "ccsReport.csv"), "w", encoding="utf-8") as f:
-                f.write(f"Time ({logTimeUnit}), CCS (Å²), Radius of Gyration (Å²)\n")
-                for timeValue, ccs, Rg in sorted(allResults, key=lambda item: item[0]):
-                    f.write(f"{timeValue}, {ccs}, {Rg}\n")
+                f.write(f"Time ({logTimeUnit}), CCS (Å²), Radius of Gyration (Å)\n")
+                for timeValue, ccs, rg in sorted(allResults, key=lambda item: item[0]):
+                    f.write(f"{timeValue}, {ccs}, {rg}\n")
 
             ccsPdbs = [p.join(ccsDir, pdbFile) for pdbFile in os.listdir(ccsDir) if p.splitext(pdbFile)[1] == ".pdb"]
             for ccsPdb in ccsPdbs:
@@ -622,9 +623,10 @@ def calculate_ccs_for_protein(proteinArgs: tuple) -> None:
         timeForStep = time.time() - timeForStep
         if  savePlots is True:
             plot_ccs_shadow_data(p.join(ccsDir, "ccsReport.csv"), gas, logTimeUnit)
+        ## the CCS table has one row per sampled frame, so clusters are looked up in the strided trajectory
         kmeansData = cluster_ccs_shadow_data(
             p.join(ccsDir, "ccsReport.csv"),
-            traj,
+            traj[::trajectoryStride],
             gas,
             pdbName,
             visualiseRep,
@@ -661,10 +663,10 @@ def calculate_ccs_shadow(batchConfig: dict):
     pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
     simInfo = batchConfig["simulationInfo"]
     
-    pdbFilesInt = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"]
+    pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"]
     pdbNames = []
-    for file in pdbFilesInt:
-        pdbNames.append(file.removesuffix(".pdb").removeprefix(pdbDir+"/"))
+    for file in pdbFiles:
+        pdbNames.append(p.splitext(p.basename(file))[0])
 
     trajectoryStride = ccsReporterInfo["stride"]
     model = ccsReporterInfo["model"]

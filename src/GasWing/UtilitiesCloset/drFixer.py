@@ -70,24 +70,24 @@ def _decode_pdb_integer(value: object, *, default: int = 1) -> int:
     if not text.isalnum():
         return default
 
-    value_base36 = 0
+    valueBase36 = 0
     for character in text.upper():
         digit = int(character) if character.isdigit() else ord(character) - ord("A") + 10
-        value_base36 = value_base36 * 36 + digit
+        valueBase36 = valueBase36 * 36 + digit
     width = len(text)
-    return sign * (10 ** width + value_base36 - 10 * (36 ** (width - 1)))
+    return sign * (10 ** width + valueBase36 - 10 * (36 ** (width - 1)))
 
 
 def _encode_pdb_integer(value: object, width: int) -> str:
     """Encode a PDB integer as decimal or hybrid-36 when decimal overflows."""
     number = int(value)
-    decimal_limit = 10 ** width
-    if 0 <= number < decimal_limit:
+    decimalLimit = 10 ** width
+    if 0 <= number < decimalLimit:
         return f"{number:>{width}d}"
     if number < 0:
         raise ValueError(f"Negative PDB counter is not supported: {number}")
 
-    hybrid = number - decimal_limit + 10 * (36 ** (width - 1))
+    hybrid = number - decimalLimit + 10 * (36 ** (width - 1))
     digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     encoded = ""
     for _ in range(width):
@@ -101,11 +101,11 @@ def _encode_pdb_integer(value: object, width: int) -> str:
 def format_pdb_atom_record(
     *,
     record: str,
-    atom_serial: int,
-    atom_name: str,
-    res_name: str,
-    chain_id: str,
-    res_id: int,
+    atomSerial: int,
+    atomName: str,
+    resName: str,
+    chainId: str,
+    resId: int,
     x: float,
     y: float,
     z: float,
@@ -114,42 +114,42 @@ def format_pdb_atom_record(
     element: str,
 ) -> str:
     """Write a fixed-width PDB atom line matching the canonical field layout."""
-    record_name = str(record).strip().upper()
-    if record_name not in {"ATOM", "HETATM"}:
-        record_name = "ATOM"
+    recordName = str(record).strip().upper()
+    if recordName not in {"ATOM", "HETATM"}:
+        recordName = "ATOM"
 
-    res_id = int(res_id) if str(res_id).strip() else 1
+    resId = int(resId) if str(resId).strip() else 1
 
     line = [" "] * 80
 
     # 1-6: record type
-    line[0:6] = list(f"{record_name:<6}")
+    line[0:6] = list(f"{recordName:<6}")
 
     # 7-11: atom serial number
-    line[6:11] = list(_encode_pdb_integer(atom_serial, 5))
+    line[6:11] = list(_encode_pdb_integer(atomSerial, 5))
 
     # 12: blank
     line[11] = " "
 
     # 13-16: atom name
-    atom_name_field = str(atom_name).strip()[:4].ljust(4)
-    line[12:16] = list(atom_name_field)
+    atomNameField = str(atomName).strip()[:4].ljust(4)
+    line[12:16] = list(atomNameField)
 
     # 17: alt loc
     line[16] = " "
 
     # 18-20: residue name
-    res_name_field = str(res_name).strip()[:3].ljust(3)
-    line[17:20] = list(res_name_field)
+    resNameField = str(resName).strip()[:3].ljust(3)
+    line[17:20] = list(resNameField)
 
     # 21: blank
     line[20] = " "
 
     # 22: chain identifier
-    line[21] = str(chain_id or "A").strip()[:1] or "A"
+    line[21] = str(chainId or "A").strip()[:1] or "A"
 
     # 23-26: residue sequence number
-    line[22:26] = list(_encode_pdb_integer(res_id, 4))
+    line[22:26] = list(_encode_pdb_integer(resId, 4))
 
     # 27: insertion code
     line[26] = " "
@@ -182,8 +182,8 @@ def format_pdb_atom_record(
         line[idx] = " "
 
     # 77-78: element
-    element_field = str(element).strip()[:2].rjust(2)
-    line[76:78] = list(element_field)
+    elementField = str(element).strip()[:2].rjust(2)
+    line[76:78] = list(elementField)
 
     # 79-80: charge
     line[78:80] = list("  ")
@@ -194,11 +194,11 @@ def format_pdb_atom_record(
 def write_pdb_atom(
     *,
     record: str,
-    atom_serial: int,
-    atom_name: str,
-    res_name: str,
+    atomSerial: int,
+    atomName: str,
+    resName: str,
     chain: str,
-    res_num: int,
+    resNum: int,
     x: float,
     y: float,
     z: float,
@@ -209,11 +209,11 @@ def write_pdb_atom(
     """Compatibility wrapper so the renumberer writes through the canonical formatter."""
     return format_pdb_atom_record(
         record=record,
-        atom_serial=atom_serial,
-        atom_name=atom_name,
-        res_name=res_name,
-        chain_id=chain,
-        res_id=res_num,
+        atomSerial=atomSerial,
+        atomName=atomName,
+        resName=resName,
+        chainId=chain,
+        resId=resNum,
         x=x,
         y=y,
         z=z,
@@ -370,7 +370,7 @@ def _ligand_residues_in_order(pdbDf: pd.DataFrame, ligandNames: list) -> list[pd
     residueBlock = (residueKey != residueKey.shift()).cumsum()
     return [residueDf for _, residueDf in ligandsDf.groupby(residueBlock, sort=True)]
 ##################################################################################################
-def _account_for_no_CA_ncaas(pdbDf: pd.DataFrame, ncaaNames: list[str]) -> pd.DataFrame:
+def _account_for_no_ca_ncaas(pdbDf: pd.DataFrame, ncaaNames: list[str]) -> pd.DataFrame:
 
     ncaaRefDfs = []
     ## account for non-canonical amino acids with no CA
@@ -381,7 +381,8 @@ def _account_for_no_CA_ncaas(pdbDf: pd.DataFrame, ncaaNames: list[str]) -> pd.Da
                 if "CA" not in resAtomNames:
                     referenceAtom = resAtomNames[0]
                     ncaaRefDfs.append(resDf[resDf["ATOM_NAME"] == referenceAtom])
-    return pd.concat(ncaaRefDfs)
+    ## (no reference atoms are needed if every non-canonical residue has a CA)
+    return pd.concat(ncaaRefDfs) if ncaaRefDfs else pdbDf.iloc[0:0]
 ##################################################################################################
 def reset_chain_residues_protein(templateDf: pd.DataFrame, inputDf: pd.DataFrame, ncaaNames: list[str]) -> pd.DataFrame:
     """
@@ -407,8 +408,8 @@ def reset_chain_residues_protein(templateDf: pd.DataFrame, inputDf: pd.DataFrame
                         (inputDf["RES_NAME"].isin(aminoAcids))]
     
     if len(ncaaNames) > 0:
-        ncaaTemplateRefDf = _account_for_no_CA_ncaas(templateDf, ncaaNames)
-        ncaaInputRefDf = _account_for_no_CA_ncaas(inputDf, ncaaNames)
+        ncaaTemplateRefDf = _account_for_no_ca_ncaas(templateDf, ncaaNames)
+        ncaaInputRefDf = _account_for_no_ca_ncaas(inputDf, ncaaNames)
         templateCaDf = pd.concat([templateCaDf, ncaaTemplateRefDf])
         inputCaDf = pd.concat([inputCaDf, ncaaInputRefDf])
 
@@ -441,8 +442,8 @@ def fix_atom_names(df):
     df.loc[:,'ATOM_NAME'] = df['ATOM_NAME'].apply(lambda x: x.lstrip('A') if x.startswith('A') else x)
 
     ## ensure unique names
-    count_series = df.groupby('ATOM_NAME').cumcount()
-    df.loc[:,'ATOM_NAME'] = df['ATOM_NAME'] + "_" +count_series.astype(str)
+    countSeries = df.groupby('ATOM_NAME').cumcount()
+    df.loc[:,'ATOM_NAME'] = df['ATOM_NAME'] + "_" +countSeries.astype(str)
     df.loc[:,'ATOM_NAME'] = df['ATOM_NAME'].str.replace("_0", "")
     df.loc[:,'ATOM_NAME'] = df['ATOM_NAME'].str.replace("_", "")
 
@@ -450,10 +451,6 @@ def fix_atom_names(df):
 
 ##################################################################################################
 
-if __name__ == "__main__":
-    goodPdb = "/home/esp/scriptDevelopment/drMD/03_test_outputs/A0A0D2XFD3_TPA_1/00_prep/WHOLE/A0A0D2XFD3_TPA_1.pdb"
-    badPdb = "/home/esp/scriptDevelopment/drMD/03_test_outputs/A0A0D2XFD3_TPA_1/00_prep/WHOLE/A0A0D2XFD3_TPA_1_solvated.pdb"
-    reset_chains_residues(goodPdb, badPdb)
 ##################################################################################################
 
 
@@ -465,30 +462,30 @@ def _parse_pdb_atom_line(line: str) -> dict | None:
     line = line.rstrip()
 
     try:
-        atom_serial = _decode_pdb_integer(line[6:11], default=1)
-        atom_name = line[12:16].strip()
-        res_name = line[17:20].strip()
-        chain_id = line[21:22].strip() or "A"
-        res_id = _decode_pdb_integer(line[22:26], default=1)
+        atomSerial = _decode_pdb_integer(line[6:11], default=1)
+        atomName = line[12:16].strip()
+        resName = line[17:20].strip()
+        chainId = line[21:22].strip() or "A"
+        resId = _decode_pdb_integer(line[22:26], default=1)
         x = float(line[30:38].strip())
         y = float(line[38:46].strip())
         z = float(line[46:54].strip())
         occupancy = float(line[54:60].strip()) if line[54:60].strip() else 1.0
-        temp_factor = float(line[60:66].strip()) if line[60:66].strip() else 0.0
-        element = line[76:78].strip() or atom_name[0].upper()
+        tempFactor = float(line[60:66].strip()) if line[60:66].strip() else 0.0
+        element = line[76:78].strip() or atomName[0].upper()
 
         return {
             "record": line[:6].strip(),
-            "atom_serial": atom_serial,
-            "atom_name": atom_name,
-            "res_name": res_name,
-            "chain_id": chain_id,
-            "res_id": res_id,
+            "atom_serial": atomSerial,
+            "atom_name": atomName,
+            "res_name": resName,
+            "chain_id": chainId,
+            "res_id": resId,
             "x": x,
             "y": y,
             "z": z,
             "occupancy": occupancy,
-            "temp_factor": temp_factor,
+            "temp_factor": tempFactor,
             "element": element,
         }
     except (ValueError, TypeError):
@@ -499,85 +496,85 @@ def _parse_pdb_atom_line(line: str) -> dict | None:
         return None
 
     try:
-        atom_serial = _decode_pdb_integer(tokens[1], default=1)
-        atom_name = tokens[2]
-        res_name = tokens[3]
+        atomSerial = _decode_pdb_integer(tokens[1], default=1)
+        atomName = tokens[2]
+        resName = tokens[3]
 
         if len(tokens) >= 10 and tokens[4].isdigit():
-            chain_id = "A"
-            res_id = tokens[4]
+            chainId = "A"
+            resId = tokens[4]
             x = float(tokens[5])
             y = float(tokens[6])
             z = float(tokens[7])
             occupancy = float(tokens[8]) if len(tokens) > 8 else 1.0
-            temp_factor = float(tokens[9]) if len(tokens) > 9 else 0.0
-            element = tokens[10] if len(tokens) > 10 else atom_name[0].upper()
+            tempFactor = float(tokens[9]) if len(tokens) > 9 else 0.0
+            element = tokens[10] if len(tokens) > 10 else atomName[0].upper()
         else:
-            chain_id = tokens[4] if len(tokens[4]) == 1 and tokens[4].isalpha() else "A"
-            res_id = tokens[5] if len(tokens) > 5 else "1"
+            chainId = tokens[4] if len(tokens[4]) == 1 and tokens[4].isalpha() else "A"
+            resId = tokens[5] if len(tokens) > 5 else "1"
             x = float(tokens[6])
             y = float(tokens[7])
             z = float(tokens[8])
             occupancy = float(tokens[9]) if len(tokens) > 9 else 1.0
-            temp_factor = float(tokens[10]) if len(tokens) > 10 else 0.0
-            element = tokens[11] if len(tokens) > 11 else atom_name[0].upper()
+            tempFactor = float(tokens[10]) if len(tokens) > 10 else 0.0
+            element = tokens[11] if len(tokens) > 11 else atomName[0].upper()
 
         return {
             "record": tokens[0],
-            "atom_serial": atom_serial,
-            "atom_name": atom_name,
-            "res_name": res_name,
-            "chain_id": chain_id,
-            "res_id": res_id,
+            "atom_serial": atomSerial,
+            "atom_name": atomName,
+            "res_name": resName,
+            "chain_id": chainId,
+            "res_id": resId,
             "x": x,
             "y": y,
             "z": z,
             "occupancy": occupancy,
-            "temp_factor": temp_factor,
+            "temp_factor": tempFactor,
             "element": element,
         }
     except (ValueError, TypeError, IndexError):
         # Some malformed records merge the atom serial and atom name without a separator,
         # e.g. 'ATOM  500000EPW  WAT ...'. Split that into serial + name before renumbering.
-        serial_match = re.match(r"^(ATOM|HETATM)\s*(\d+)([A-Za-z]+)\s+(\S+)\s+(\S+)\s+(\d+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s*(\S+)?$", line)
-        if serial_match is None:
+        serialMatch = re.match(r"^(ATOM|HETATM)\s*(\d+)([A-Za-z]+)\s+(\S+)\s+(\S+)\s+(\d+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s*(\S+)?$", line)
+        if serialMatch is None:
             return None
 
-        atom_serial = int(serial_match.group(2))
-        atom_name = serial_match.group(3)
-        res_name = serial_match.group(4)
-        chain_id = serial_match.group(5)[0] if serial_match.group(5) and len(serial_match.group(5)) == 1 and serial_match.group(5).isalpha() else "A"
-        res_id = serial_match.group(6)
-        x = float(serial_match.group(7))
-        y = float(serial_match.group(8))
-        z = float(serial_match.group(9))
-        occupancy = float(serial_match.group(10))
-        temp_factor = float(serial_match.group(11))
-        element = serial_match.group(12) if serial_match.group(12) else atom_name[0].upper()
+        atomSerial = int(serialMatch.group(2))
+        atomName = serialMatch.group(3)
+        resName = serialMatch.group(4)
+        chainId = serialMatch.group(5)[0] if serialMatch.group(5) and len(serialMatch.group(5)) == 1 and serialMatch.group(5).isalpha() else "A"
+        resId = serialMatch.group(6)
+        x = float(serialMatch.group(7))
+        y = float(serialMatch.group(8))
+        z = float(serialMatch.group(9))
+        occupancy = float(serialMatch.group(10))
+        tempFactor = float(serialMatch.group(11))
+        element = serialMatch.group(12) if serialMatch.group(12) else atomName[0].upper()
 
         return {
-            "record": serial_match.group(1),
-            "atom_serial": atom_serial,
-            "atom_name": atom_name,
-            "res_name": res_name,
-            "chain_id": chain_id,
-            "res_id": res_id,
+            "record": serialMatch.group(1),
+            "atom_serial": atomSerial,
+            "atom_name": atomName,
+            "res_name": resName,
+            "chain_id": chainId,
+            "res_id": resId,
             "x": x,
             "y": y,
             "z": z,
             "occupancy": occupancy,
-            "temp_factor": temp_factor,
+            "temp_factor": tempFactor,
             "element": element,
         }
 
 
-def sanitize_pdb_lines(pdb_text: str) -> str:
+def sanitize_pdb_lines(pdbText: str) -> str:
     """Split merged TER/ATOM rows and ensure a newline at the end of every PDB record."""
-    text = pdb_text.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned_lines: list[str] = []
+    text = pdbText.replace("\r\n", "\n").replace("\r", "\n")
+    cleanedLines: list[str] = []
 
-    for raw_line in text.split("\n"):
-        line = raw_line.rstrip()
+    for rawLine in text.split("\n"):
+        line = rawLine.rstrip()
         if not line:
             continue
 
@@ -585,17 +582,17 @@ def sanitize_pdb_lines(pdb_text: str) -> str:
             prefix = line[: line.find("ATOM")].rstrip()
             suffix = line[line.find("ATOM") :].rstrip()
             if prefix:
-                cleaned_lines.append(prefix)
+                cleanedLines.append(prefix)
             if suffix:
-                cleaned_lines.append(suffix)
+                cleanedLines.append(suffix)
             continue
 
-        cleaned_lines.append(line)
+        cleanedLines.append(line)
 
-    sanitized_text = "\n".join(cleaned_lines)
-    if sanitized_text and not sanitized_text.endswith("\n"):
-        sanitized_text += "\n"
-    return sanitized_text if sanitized_text.endswith("\n") else sanitized_text + "\n"
+    sanitizedText = "\n".join(cleanedLines)
+    if sanitizedText and not sanitizedText.endswith("\n"):
+        sanitizedText += "\n"
+    return sanitizedText if sanitizedText.endswith("\n") else sanitizedText + "\n"
 
 
 def _coerce_pdb_float(value: object, *, default: float = 0.0) -> float:
@@ -622,44 +619,52 @@ def _repair_malformed_atom_line(line: str) -> str:
     if not line.startswith(("ATOM", "HETATM")):
         return line
 
+    ## leave well-formed fixed-column rows untouched
+    ## (whitespace-splitting breaks rows like 'HETATM10000 ...' where the serial touches the record name)
+    try:
+        float(line[30:38]), float(line[38:46]), float(line[46:54])
+        return line
+    except ValueError:
+        pass
+
     tokens = line.split()
     if len(tokens) < 9:
         return line
 
     try:
         record = tokens[0]
-        atom_serial = _decode_pdb_integer(tokens[1], default=1)
-        atom_name = tokens[2]
-        res_name = tokens[3]
+        atomSerial = _decode_pdb_integer(tokens[1], default=1)
+        atomName = tokens[2]
+        resName = tokens[3]
 
         if len(tokens) >= 11 and tokens[4].isalpha() and len(tokens[4]) == 1:
-            chain_id = tokens[4]
-            res_id = tokens[5] if len(tokens) > 5 else "1"
-            coord_tokens = [t for t in tokens[6:] if re.search(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)", t)]
-            x = _coerce_pdb_float(coord_tokens[0], default=0.0) if len(coord_tokens) > 0 else 0.0
-            y = _coerce_pdb_float(coord_tokens[1], default=0.0) if len(coord_tokens) > 1 else 0.0
-            z = _coerce_pdb_float(coord_tokens[2], default=0.0) if len(coord_tokens) > 2 else 0.0
+            chainId = tokens[4]
+            resId = tokens[5] if len(tokens) > 5 else "1"
+            coordTokens = [t for t in tokens[6:] if re.search(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)", t)]
+            x = _coerce_pdb_float(coordTokens[0], default=0.0) if len(coordTokens) > 0 else 0.0
+            y = _coerce_pdb_float(coordTokens[1], default=0.0) if len(coordTokens) > 1 else 0.0
+            z = _coerce_pdb_float(coordTokens[2], default=0.0) if len(coordTokens) > 2 else 0.0
             occupancy = _coerce_pdb_float(tokens[9], default=1.0) if len(tokens) > 9 else 1.0
             bfactor = _coerce_pdb_float(tokens[10], default=0.0) if len(tokens) > 10 else 0.0
-            element = tokens[11] if len(tokens) > 11 else atom_name[0].upper()
+            element = tokens[11] if len(tokens) > 11 else atomName[0].upper()
         else:
-            chain_id = "A"
-            res_id = tokens[4] if len(tokens) > 4 else "1"
-            coord_tokens = [t for t in tokens[5:] if re.search(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)", t)]
-            x = _coerce_pdb_float(coord_tokens[0], default=0.0) if len(coord_tokens) > 0 else 0.0
-            y = _coerce_pdb_float(coord_tokens[1], default=0.0) if len(coord_tokens) > 1 else 0.0
-            z = _coerce_pdb_float(coord_tokens[2], default=0.0) if len(coord_tokens) > 2 else 0.0
+            chainId = "A"
+            resId = tokens[4] if len(tokens) > 4 else "1"
+            coordTokens = [t for t in tokens[5:] if re.search(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)", t)]
+            x = _coerce_pdb_float(coordTokens[0], default=0.0) if len(coordTokens) > 0 else 0.0
+            y = _coerce_pdb_float(coordTokens[1], default=0.0) if len(coordTokens) > 1 else 0.0
+            z = _coerce_pdb_float(coordTokens[2], default=0.0) if len(coordTokens) > 2 else 0.0
             occupancy = _coerce_pdb_float(tokens[8], default=1.0) if len(tokens) > 8 else 1.0
             bfactor = _coerce_pdb_float(tokens[9], default=0.0) if len(tokens) > 9 else 0.0
-            element = tokens[10] if len(tokens) > 10 else atom_name[0].upper()
+            element = tokens[10] if len(tokens) > 10 else atomName[0].upper()
 
         return write_pdb_atom(
             record=record,
-            atom_serial=atom_serial,
-            atom_name=atom_name,
-            res_name=res_name,
-            chain=chain_id,
-            res_num=_decode_pdb_integer(res_id),
+            atomSerial=atomSerial,
+            atomName=atomName,
+            resName=resName,
+            chain=chainId,
+            resNum=_decode_pdb_integer(resId),
             x=x,
             y=y,
             z=z,
@@ -671,72 +676,72 @@ def _repair_malformed_atom_line(line: str) -> str:
         return line
 
 
-def repair_pdb_file(pdb_path: str) -> str:
+def repair_pdb_file(pdbPath: str) -> str:
     """Repair malformed ATOM/HETATM records in a PDB file before parsing it."""
-    if not Path(pdb_path).exists():
-        return pdb_path
+    if not Path(pdbPath).exists():
+        return pdbPath
 
-    with open(pdb_path, "r", encoding="utf-8", errors="ignore") as pdb:
-        original_text = pdb.read()
+    with open(pdbPath, "r", encoding="utf-8", errors="ignore") as pdb:
+        originalText = pdb.read()
 
-    fixed_lines: list[str] = []
-    for raw_line in original_text.splitlines():
-        line = raw_line.rstrip()
+    fixedLines: list[str] = []
+    for rawLine in originalText.splitlines():
+        line = rawLine.rstrip()
         if not line:
             continue
         if line.startswith(("ATOM", "HETATM")):
-            fixed_lines.append(_repair_malformed_atom_line(line))
+            fixedLines.append(_repair_malformed_atom_line(line))
         else:
-            fixed_lines.append(line)
+            fixedLines.append(line)
 
-    with open(pdb_path, "w", encoding="utf-8") as pdb:
-        pdb.write("\n".join(fixed_lines) + "\n")
+    with open(pdbPath, "w", encoding="utf-8") as pdb:
+        pdb.write("\n".join(fixedLines) + "\n")
 
-    return pdb_path
+    return pdbPath
 
 
-def renumber_pdb_atom_serials(pdb_path: str) -> None:
+def renumber_pdb_atom_serials(pdbPath: str) -> None:
     """Rewrite malformed ATOM/HETATM rows into canonical 80-column PDB records."""
-    repair_pdb_file(pdb_path)
-    with open(pdb_path, "r", encoding="utf-8", errors="ignore") as pdb:
-        original_text = pdb.read()
+    repair_pdb_file(pdbPath)
+    with open(pdbPath, "r", encoding="utf-8", errors="ignore") as pdb:
+        originalText = pdb.read()
 
-    sanitized_text = sanitize_pdb_lines(original_text)
-    lines = sanitized_text.split("\n")
+    sanitizedText = sanitize_pdb_lines(originalText)
+    lines = sanitizedText.split("\n")
 
-    sanitized_lines: list[str] = []
-    next_atom_serial = 1
-    residue_index_map: dict[tuple[str, str], int] = {}
+    sanitizedLines: list[str] = []
+    nextAtomSerial = 1
+    residueIndexMap: dict[tuple[str, str], int] = {}
 
-    for raw_line in lines:
-        if not raw_line.strip():
+    for rawLine in lines:
+        if not rawLine.strip():
             continue
 
-        line = raw_line.rstrip()
+        line = rawLine.rstrip()
         if not line.startswith(("ATOM", "HETATM")):
-            sanitized_lines.append(line + "\n")
+            sanitizedLines.append(line + "\n")
             continue
 
         parsed = _parse_pdb_atom_line(line)
         if parsed is None:
-            sanitized_lines.append(line + "\n")
+            sanitizedLines.append(line + "\n")
             continue
 
-        atom_serial = next_atom_serial
-        chain_id = (parsed["chain_id"] or "A")[:1]
-        res_key = (chain_id, str(parsed["res_id"]).strip() or "1")
-        if res_key not in residue_index_map:
-            residue_index_map[res_key] = len(residue_index_map) + 1
-        res_id_int = residue_index_map[res_key]
+        atomSerial = nextAtomSerial
+        chainId = (parsed["chain_id"] or "A")[:1]
+        resKey = (chainId, str(parsed["res_id"]).strip() or "1")
+        if resKey not in residueIndexMap:
+            residueIndexMap[resKey] = len(residueIndexMap) + 1
+        resIdInt = residueIndexMap[resKey]
 
-        sanitized_lines.append(
+        sanitizedLines.append(
             write_pdb_atom(
                 record=parsed["record"],
-                atom_serial=atom_serial,
-                atom_name=parsed["atom_name"],
-                res_name=parsed["res_name"],
-                chain=chain_id,
-                res_num=res_id_int,
+                atomSerial=atomSerial,
+                atomName=parsed["atom_name"],
+                resName=parsed["res_name"],
+                chain=chainId,
+                resNum=resIdInt,
                 x=parsed["x"],
                 y=parsed["y"],
                 z=parsed["z"],
@@ -745,7 +750,7 @@ def renumber_pdb_atom_serials(pdb_path: str) -> None:
                 element=parsed["element"],
             ) + "\n"
         )
-        next_atom_serial += 1
+        nextAtomSerial += 1
 
-    with open(pdb_path, "w", encoding="utf-8") as pdb:
-        pdb.writelines(sanitized_lines)
+    with open(pdbPath, "w", encoding="utf-8") as pdb:
+        pdb.writelines(sanitizedLines)

@@ -24,7 +24,7 @@ from ExaminationRoom import drLogger
 from typing import Any, Dict, Callable, Iterator, List, Tuple, Union
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath 
 
-inflecter = inflect.engine()
+INFLECTER = inflect.engine()
 ## which drMD wing this writer belongs to: "gas", "esi" or "solution"
 METHODS_WING = "solution"
 
@@ -464,7 +464,7 @@ def get_restraints_methods_text(sim: Dict) -> str:
     restraintInfo = sim["restraintInfo"]
     text = ""
     for restraint in restraintInfo:
-        text += f"{inflecter.a(restraint['restraintType']).capitalize()} restraint"
+        text += f"{INFLECTER.a(restraint['restraintType']).capitalize()} restraint"
         text += f" with a force constant of {restraint['parameters']['k']} {get_force_constant_units(restraint['restraintType'])} "
         text += f" {get_restraint_target(restraint)} "
         text += f"was applied to {selection_to_text(restraint['selection'])}. "
@@ -488,8 +488,9 @@ def get_force_constant_units(restraintType: str) -> str:
         return "kJ mol<sup>-1</sup> nm<sup>-2</sup>"
     elif restraintType == "angle":
         return "kJ mol<sup>-1</sup> rad<sup>-2</sup>"
+    ## the torsion restraint energy is 0.5*k*(1-cos(theta-theta0)), so k is an energy
     elif restraintType == "torsion":
-        return "kJ mol<sup>-1</sup> rad<sup>-2</sup>"
+        return "kJ mol<sup>-1</sup>"
 ##########################################################################################
 def selection_to_text(selection: Dict) -> str:
     """
@@ -754,11 +755,11 @@ def write_forecefields_methods(configDicts: List[dict], methodsFile: FilePath):
         None    
     """
     forcefield= configDicts[0]["miscInfo"]["forcefield"]
-    ProteinFF= forcefield['protein']
+    proteinFF= forcefield['protein']
     waterFF= forcefield['water']
     with open(methodsFile, "a", encoding = "utf-8") as methods:
         methods.write("### Forcefield Information\n")
-        methods.write(f"All protein residues were parameterised using the AMBER {ProteinFF} and forcefield [Ref. {cite(ProteinFF)}]. ")
+        methods.write(f"All protein residues were parameterised using the AMBER {proteinFF} and forcefield [Ref. {cite(proteinFF)}]. ")
         methods.write(f" These parameters were prepared using tleap from the Ambertools package [Ref. {cite('ambertools')}]. ")
         methods.write(f"Simulations were performed in explicit solvent. All water molecules parameterised using the {waterFF} model [Ref. {cite(waterFF)}]. ")
         methods.write(f"Any ions in our system were treated using parameters calculated to complement the {waterFF} water model [Ref. {cite('ionParams')}]. \n")
@@ -827,14 +828,14 @@ def cite(key: str) -> str:
     if key not in doiDict:
         key = next((dictKey for dictKey in doiDict if dictKey.lower() == str(key).lower()), key)
 
-    citation = doiDict.get(key, ["CITATION NOT FOUND"])
+    citations = doiDict.get(key, ["CITATION NOT FOUND"])
 
-    if len(citation) > 1:
-        citation = [f"[{key}({index+1})](https://doi.org/{ref})" for index, ref in enumerate(citation)]
+    if len(citations) > 1:
+        citations = [f"[{key}({index+1})](https://doi.org/{ref})" for index, ref in enumerate(citations)]
     else:
-        citation = [f"[{key}](https://doi.org/{citation[0]})"]
+        citations = [f"[{key}](https://doi.org/{citations[0]})"]
 
-    return format_list(citation)
+    return format_list(citations)
 ##########################################################################################
 
 ##########################################################################################
@@ -1125,12 +1126,12 @@ def _run_methods_section(f, sectionName: str, sectionFunction: Callable[[], None
 
 def _unique(values) -> list:
     """Unique values in first-seen order, ignoring None and empty strings."""
-    seen = []
+    seenValues = []
     for value in values:
-        if value is None or value == "" or value in seen:
+        if value is None or value == "" or value in seenValues:
             continue
-        seen.append(value)
-    return seen
+        seenValues.append(value)
+    return seenValues
 
 
 def _step_summary(step: dict) -> str:
@@ -1141,6 +1142,10 @@ def _step_summary(step: dict) -> str:
     parts = [typeNames.get(simType, simType)] if simType else []
     if simType != "EM" and step.get("duration"):
         parts.append(str(step["duration"]))
+    if simType == "META" and isinstance(step.get("biases"), list):
+        biasLabels = [_bias_label(bias) for bias in step["biases"] if isinstance(bias, dict)]
+        if biasLabels:
+            parts.append(f"biasing {format_list(biasLabels)}")
     if simType != "EM":
         temperatureRange = step.get("temperatureRange")
         if temperatureRange:
@@ -1309,12 +1314,12 @@ def _step_timestep(step: dict):
     return step.get("timestep") or step.get("timeStep")
 
 
-def _format_scalar(value, unit_suffix: str = "") -> str:
+def _format_scalar(value, unitSuffix: str = "") -> str:
     """A logged value as text, with a unit suffix added to numbers only."""
     if value is None:
         return "unknown"
     if isinstance(value, (int, float)):
-        return f"{value}{unit_suffix}"
+        return f"{value}{unitSuffix}"
     return str(value)
 
 
@@ -1374,11 +1379,11 @@ def _ligand_prep_sentence(ligand: dict) -> str:
     ligandName = ligand.get("ligandName", "unknown ligand")
     ligandParts = []
     if ligand.get("protons"):
+        ligandParts.append("was used in its supplied protonation state")
+    else:
         ligandParts.append(
             f"was protonated using OpenBabel [Ref. {cite('obabel')}] and any added hydrogens were renamed to preserve AMBER compatibility"
         )
-    else:
-        ligandParts.append("was used in its supplied protonation state")
 
     charge = ligand.get("charge")
     if charge is not None and not ligand.get("mol2"):
@@ -1387,11 +1392,11 @@ def _ligand_prep_sentence(ligand: dict) -> str:
         )
         ligandParts.append(f"parameter completion used parmchk2 [Ref. {cite('parmchk')}]")
     elif ligand.get("mol2"):
-        mol2Name = p.basename(str(ligand.get("mol2")))
+        mol2Name = f"{ligandName}.mol2"
         ligandParts.append(f"used a mol2 file ({mol2Name}) for charges and atom types")
 
     if ligand.get("frcmod"):
-        frcmodName = p.basename(str(ligand.get("frcmod")))
+        frcmodName = f"{ligandName}.frcmod"
         ligandParts.append(f"used a frcmod file ({frcmodName}) for final parameters")
 
     if ligand.get("lib"):
@@ -1571,7 +1576,7 @@ def _write_step_restraints_and_constraints(f, step: dict) -> None:
             targetText = get_restraint_target(restraint)
             selectionText = selection_to_text(restraint.get("selection", {"keyword": "all"}))
             f.write(
-                f"- {inflecter.a(restraintType).capitalize()} restraint with a force constant of "
+                f"- {INFLECTER.a(restraintType).capitalize()} restraint with a force constant of "
                 f"{forceConstant} {get_force_constant_units(restraintType)}{targetText} applied to {selectionText}.\n"
             )
         f.write("\n")
@@ -1589,7 +1594,7 @@ def _write_step_integrator_and_nonbonded(f, step: dict) -> None:
     """Writes a step's integrator and non-bonded interaction settings."""
     ## energy minimisation steps have no integrator or non-bonded settings in the log
     if step.get("integrator"):
-        integratorText = inflecter.a(str(step["integrator"]))
+        integratorText = INFLECTER.a(str(step["integrator"]))
         f.write(f"{integratorText[0].upper()}{integratorText[1:]} was used with a friction coefficient of {step.get('friction', 'unknown')}.\n")
 
     nonbondedMethod = step.get("nonbondedMethod")
@@ -1608,35 +1613,180 @@ def _write_step_integrator_and_nonbonded(f, step: dict) -> None:
     f.write("\n")
 
 
-def _write_step_biases(f, step: dict) -> None:
-    """Writes the metadynamics biases applied during a step."""
-    f.write("\nThe following biases were applied during this step:\n")
-    for bias in step["biases"]:
-        biasVar = str(bias.get("biasVar") or "unknown bias")
-        maxValue = bias.get("maxValue", "unknown")
-        minValue = bias.get("minValue", "unknown")
-        biasWidth = bias.get("biasWidth", "unknown")
-        biasSelection = bias.get("selection", {"keyword": "all"})
-        energyFunction = bias.get("energyFunction", bias.get("energy", "unknown"))
-        periodicity = bias.get("periodic", bias.get("periodicity", bias.get("pperiodicity", False)))
-        unit = bias_unit(bias)
+def _number_text(value: Any) -> str:
+    """Number as short text (12.0 -> '12', 0.75 -> '0.75'); anything that is not a number is returned as text."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return f"{number:g}"
 
-        f.write(
-            f"- {biasVar} bias variable with a maximum value of {maxValue} {unit} and a minimum value of {minValue} {unit}. "
-            f"Gaussians with a width parameter of {biasWidth} {unit} were used to perturb the bias variable. "
-            f"This bias variable was applied to {selection_to_text(biasSelection)}. "
-            f"The energy function used for this bias variable was {energyFunction}."
-        )
-        if periodicity:
-            f.write(" This bias variable was treated as periodic.")
-        f.write("\n")
-    if step.get("height") is not None or step.get("biasFactor") is not None or step.get("frequency") is not None:
-        f.write(
-            f"Each bias was applied with a height parameter of {step.get('height', 'unknown')}, "
-            f"a biasFactor parameter of {step.get('biasFactor', 'unknown')}, and a frequency parameter of {step.get('frequency', 'unknown')}.\n"
-        )
+
+def _timestep_in_ps(step: dict) -> Union[float, None]:
+    """The step's timestep in ps, read from its logged timeStep (e.g. '0.75 fs'), or None if it cannot be read."""
+    timestepParts = str(step.get("timeStep") or "").split()
+    if not timestepParts:
+        return None
+    try:
+        timestepValue = float(timestepParts[0])
+    except ValueError:
+        return None
+    timestepUnit = timestepParts[1].lower() if len(timestepParts) > 1 else "fs"
+    psPerUnit = {"fs": 0.001, "femtosecond": 0.001, "femtoseconds": 0.001,
+                 "ps": 1.0, "picosecond": 1.0, "picoseconds": 1.0}.get(timestepUnit)
+    return timestepValue * psPerUnit if psPerUnit else None
+
+
+def _bias_label(bias: dict) -> str:
+    """Short name of a bias variable for summaries, e.g. 'RG' or 'CCS (sMS)'."""
+    biasVar = str(bias.get("biasVar") or "unknown").upper()
+    if biasVar == "CCS":
+        proxy = str(bias.get("proxy", "SMS")).upper()
+        return "CCS (sMS)" if proxy == "SMS" else f"CCS ({proxy} proxy)"
+    return biasVar
+
+
+def _describe_ccs_bias(bias: dict, step: dict, selectionText: str) -> str:
+    """Methods text for a CCS bias: what was biased, how it was calibrated and the CCS window."""
+    proxy = str(bias.get("proxy", "SMS")).upper()
+    ccsInfo = bias.get("ccsInfo") or {}
+    gas = ccsInfo.get("gas")
+    model = ccsInfo.get("model")
+    shadowText = "ShadowScreen CCS"
+    if gas or model:
+        shadowText += " (" + ", ".join(text for text in [f"{gas} buffer gas" if gas else "",
+                                                          {"AA": "all-atom model", "CG": "coarse-grained model"}.get(str(model).upper(), f"{model} model") if model else ""]
+                                       if text) + ")"
+    sentences = []
+    if proxy == "SMS":
+        sentence = (f"the collision cross section (CCS) of {selectionText}, predicted from its radius of gyration with the "
+                    f"scaled macroscopic sphere (sMS) model [Ref. {cite('smsCCS')}], "
+                    "CCS = CCS_ref + C(1/r1,ref - 1/r1) with r1 = (5/3)^(1/2) Rg")
+        details = []
+        if bias.get("rHS") is not None:
+            details.append(f"hard-sphere radius r_HS = {_number_text(bias['rHS'])} Å")
+        if bias.get("chi") is not None:
+            details.append(f"structure factor χ = {_number_text(bias['chi'])}")
+        if bias.get("slope") is not None:
+            slopeText = f"starting slope C = {_number_text(bias['slope'])} Å³"
+            if bias.get("slopeSource"):
+                slopeText += f" ({bias['slopeSource']})"
+            details.append(slopeText)
+        if details:
+            sentence += f" ({', '.join(details)})"
+        sentences.append(sentence + ".")
+        if bias.get("initialCCS") is not None:
+            sentences.append(f"The predictor was anchored to the {shadowText} of the starting structure, "
+                             f"{_number_text(bias['initialCCS'])} Å².")
+    else:
+        proxyText = {"RG": "its radius of gyration",
+                     "CN": "its long-range native coordination number"}.get(proxy, f"the {proxy} proxy")
+        sentences.append(f"the collision cross section (CCS) of {selectionText}, biased through {proxyText}, with the direction "
+                         f"of the bias set from {shadowText} values calculated during the run.")
+    ccsInterval = step.get("ccsInterval") or ccsInfo.get("interval")
+    if ccsInterval is not None:
+        ## the gas and model were already given with the starting CCS (SMS proxy)
+        checkName = "ShadowScreen CCS" if proxy == "SMS" and bias.get("initialCCS") is not None else shadowText
+        checkText = f"{checkName} values were calculated every {_number_text(ccsInterval)} Gaussian depositions"
+        if proxy == "SMS" and bias.get("adaptiveSlope", ccsInfo.get("adaptiveSlope")):
+            checkText += " and the slope C was refitted to them during the run"
+            if bias.get("finalSlope") is not None:
+                checkText += f" (final slope {_number_text(bias['finalSlope'])} Å³)"
+        sentences.append(checkText[0].upper() + checkText[1:] + ".")
+    ccsRange = ccsInfo.get("ccsRange")
+    if isinstance(ccsRange, (list, tuple)) and len(ccsRange) == 2:
+        sentences.append(f"Walls kept the predicted CCS between {_number_text(ccsRange[0])} and {_number_text(ccsRange[1])} Å².")
+    if bias.get("protectLocalOrder"):
+        sentences.append(f"A wall on the fraction of local native contacts (switching on below {_number_text(bias.get('localFloor', 0.8))}) "
+                         "kept the local secondary structure intact.")
+    return " ".join(sentences)
+
+
+def _describe_bias(bias: dict, step: dict) -> str:
+    """Methods text for one metadynamics collective variable: what it measures, its grid and its Gaussian width."""
+    biasVar = str(bias.get("biasVar") or "unknown").upper()
+    unit = bias_unit(bias)
+    unitText = f" {unit}" if unit else ""
+    selectionText = selection_to_text(bias.get("selection") or {"keyword": "all"})
+
+    if biasVar == "RG":
+        text = f"the radius of gyration of {selectionText}."
+    elif biasVar == "RMSD":
+        text = f"the root-mean-square deviation (RMSD) of {selectionText} from the starting structure."
+    elif biasVar == "DISTANCE":
+        text = f"the distance between the atoms of {selectionText}."
+    elif biasVar == "ANGLE":
+        text = f"the angle between the atoms of {selectionText}."
+    elif biasVar == "TORSION":
+        text = f"the torsion angle between the atoms of {selectionText}."
+    elif biasVar == "COORDINATION":
+        contactText = "native contacts" if bias.get("nativeContactsOnly", True) else "contacts"
+        text = (f"a coordination number counting {contactText} between the residue centres of {selectionText}, "
+                f"with each pair weighted by the switching function (1 - (r/r0)^{bias.get('n', 6)}) / (1 - (r/r0)^{bias.get('m', 12)}), "
+                f"r0 = {_number_text(bias.get('r0', 6.8))} Å.")
+        pairDetails = []
+        if bias.get("nativeContactsOnly", True):
+            pairDetails.append(f"residue pairs closer than {_number_text(bias.get('nativeCutoff', 8.0))} Å in the starting structure")
+        pairDetails.append(f"at least {bias.get('minSequenceSeparation', 2)} residues apart in sequence")
+        text += f" Only {format_list(pairDetails)} were counted"
+        text += f" ({bias['nPairs']} pairs)." if bias.get("nPairs") is not None else "."
+    elif biasVar == "CCS":
+        text = _describe_ccs_bias(bias, step, selectionText)
+    else:
+        text = f"a {biasVar} variable applied to {selectionText}."
+
+    gridText = (f" The bias was accumulated on a grid from {_number_text(bias.get('minValue', 'unknown'))} to "
+                f"{_number_text(bias.get('maxValue', 'unknown'))}{unitText}, with Gaussians {_number_text(bias.get('biasWidth', 'unknown'))}{unitText} wide.")
+    initialValue = bias.get("initialValue")
+    if initialValue is not None and biasVar != "CCS":
+        gridText += f" Its value in the starting structure was {_number_text(initialValue)}{unitText}."
+    if bias.get("periodic"):
+        gridText += " The variable was treated as periodic."
+    return f"{_bias_label(bias)}: {text}{gridText}"
+
+
+def _write_step_biases(f, step: dict) -> None:
+    """Writes the well-tempered metadynamics settings and the collective variables biased during a step."""
+    biases = [bias for bias in step["biases"] if isinstance(bias, dict)] if isinstance(step["biases"], list) else []
+    if not biases:
+        f.write("\nThe metadynamics biases for this step could not be read from the methods log (they may have been "
+                "logged by an older version of drMD); the raw values are in methods_log.yaml.\n\n")
+        return
+
+    variableText = "one collective variable" if len(biases) == 1 else f"{len(biases)} collective variables (a joint {len(biases)}-dimensional bias)"
+    sentences = [f"\nWell-tempered metadynamics [Ref. {cite('metadynamics')}] was applied along {variableText} using the "
+                 "Metadynamics module of OpenMM."]
+    height, frequency, biasFactor = step.get("height"), step.get("frequency"), step.get("biasFactor")
+    if height is not None or frequency is not None:
+        depositionText = "Gaussians"
+        if height is not None:
+            depositionText += f" with an initial height of {_number_text(height)} kJ/mol"
+        if frequency is not None:
+            depositionText += f" were deposited every {_number_text(frequency)} steps"
+            timestepPs = _timestep_in_ps(step)
+            try:
+                depositionText += f" ({float(frequency) * timestepPs:g} ps)" if timestepPs else ""
+            except (TypeError, ValueError):
+                pass
+        else:
+            depositionText += " were deposited"
+        sentences.append(depositionText + ".")
+    if biasFactor is not None:
+        biasFactorText = f"The bias factor was {_number_text(biasFactor)}"
+        try:
+            temperature = float(step.get("temperature"))
+            biasFactorText += (f", so at {temperature:g} K the collective variables were sampled at an effective temperature of "
+                               f"{temperature * float(biasFactor):g} K")
+        except (TypeError, ValueError):
+            pass
+        sentences.append(biasFactorText + ".")
     if step.get("saveFrequency") is not None:
-        f.write(f"Biases were saved every {step['saveFrequency']} step(s).\n")
+        sentences.append(f"The accumulated bias was saved every {_number_text(step['saveFrequency'])} steps.")
+    f.write(" ".join(sentences) + "\n")
+
+    f.write("The biased collective variables were:\n" if len(biases) > 1 else "The biased collective variable was:\n")
+    for bias in biases:
+        f.write(f"- {_describe_bias(bias, step)}\n")
     f.write("\n")
 
 
@@ -1807,8 +1957,3 @@ def write_log_to_methods_file():
 
 ##########################################################################################
 ## FOR TESTING
-if __name__ == "__main__":
-    configDir = "/home/esp/scriptDevelopment/drMD/04_PET_proj_outputs/00_configs"
-    outDir = "/home/esp/scriptDevelopment/drMD/04_PET_proj_outputs/00_methods"
-    batchConfigYaml = "/home/esp/scriptDevelopment/drMD/prescriptions/PETase_MD_config.yaml"
-    methods_writer_protocol(batchConfigYaml, configDir, outDir)

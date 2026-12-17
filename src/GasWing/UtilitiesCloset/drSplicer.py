@@ -67,13 +67,13 @@ def make_trajectory_pdb(trajectorySelections: List[Dict], pdbFile: FilePath, out
     Returns:
         None
     """
-    dcdAtomSelection: List = []
+    dcdAtomIndexes: List = []
     for selection in trajectorySelections:
-        dcdAtomSelection.extend(drSelector.get_atom_indexes(selection["selection"], pdbFile))
+        dcdAtomIndexes.extend(drSelector.get_atom_indexes(selection["selection"], pdbFile))
 
 
     pdbDf = pdbUtils.pdb2df(pdbFile)
-    dcdDf = pdbDf.iloc[dcdAtomSelection]
+    dcdDf = pdbDf.iloc[dcdAtomIndexes]
 
     trajectoryPdb = p.join(outDir, "trajectory.pdb")
     drSelector.write_pdb_df(dcdDf, trajectoryPdb)
@@ -180,46 +180,24 @@ def time_to_ps(value) -> float:
 #######################################################################
 def fix_merged_vitals(vitalsDf: pd.DataFrame, simInfo: Dict) -> pd.DataFrame:
     ## read stuff from simInfo (timestep / duration may be Quantities or config strings)
-    timeStep_ps: float = time_to_ps(simInfo["timestep"])
-    duration_ps: float = time_to_ps(simInfo["duration"])
+    timeStepPs: float = time_to_ps(simInfo["timestep"])
+    durationPs: float = time_to_ps(simInfo["duration"])
     logInterval = simInfo["logInterval"]
     ## logInterval is in steps once processed, but may still be a "10 ps" string
     if isinstance(logInterval, str) or unit.is_quantity(logInterval):
-        logInterval = max(1, int(round(time_to_ps(logInterval) / timeStep_ps)))
+        logInterval = max(1, int(round(time_to_ps(logInterval) / timeStepPs)))
     ## keep fractions of a ps (int() would turn 0.5 ps into 0 and 2.5 ps into 2)
-    logInterval_ps: float = logInterval * timeStep_ps
+    logIntervalPs: float = logInterval * timeStepPs
 
     ## construct time and step ranges from the merged report so lengths always match
     nRows: int = len(vitalsDf)
-    expectedRows: int = int(round(duration_ps / logInterval_ps))
+    expectedRows: int = int(round(durationPs / logIntervalPs))
     if nRows != expectedRows:
         drLogger.log_info(f"-->{' '*4}WARNING: merged vitals report has {nRows} rows, expected {expectedRows}", True)
-    timeRange_ps = [logInterval_ps * (i + 1) for i in range(nRows)]
-    stepsRange = [logInterval * (i + 1) for i in range(nRows)]
+    timeRangePs = [logIntervalPs * (i + 1) for i in range(nRows)]
+    stepNumbers = [logInterval * (i + 1) for i in range(nRows)]
 
-    vitalsDf['Time (ps)'] = timeRange_ps
-    vitalsDf['#"Step"'] = stepsRange
+    vitalsDf['Time (ps)'] = timeRangePs
+    vitalsDf['#"Step"'] = stepNumbers
     return vitalsDf
 #######################################################################
-
-if __name__ == "__main__":
-    simDir = "/home/esp/scriptDevelopment/drMD/03_outputs/SC_bpy_with_Pd/05_production"
-    pdbFile = "/home/esp/scriptDevelopment/drMD/03_outputs/SC_bpy_with_Pd/00_prep/WHOLE/SC_bpy_with_Pd_solvated.pdb"
-
-    simInfo = {
-        "logInterval": 1250,
-        "timestep": 4 * unit.femtoseconds,
-        "duration": 500 * unit.picoseconds
-    }
-    config = {
-        "loggingInfo": {
-            "trajectorySelections": [{"selection": {"keyword" : "protein"}}, 
-                                     {"selection": {"keyword" : "custom",
-                                                  "customSelection": [{"CHAIN_ID": "A", "RES_NAME": "C8X", "RES_ID": "all", "ATOM_NAME": "all"},
-                                    {"CHAIN_ID": "A", "RES_NAME": "PD", "RES_ID": "all", "ATOM_NAME": "all"}]  }}]
-
-
-        }
-    }
-
-    merge_partial_outputs(simDir, pdbFile, simInfo, config)

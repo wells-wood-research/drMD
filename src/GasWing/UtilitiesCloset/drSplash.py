@@ -8,7 +8,7 @@ from typing import Union, List
 from UtilitiesCloset import drListInitiator
 ###########################################################################################
 
-def print_drMD_logo() -> None:
+def print_drmd_logo() -> None:
     """
     Prints the DRMD logo.
 
@@ -45,7 +45,7 @@ d::::::ddddd::::::ddr:::::r            M::::::M               M::::::MDDD:::::DD
     """
     +resetTextColor)
 ###########################################################################################
-def print_botched(simulationReport: List[Union[None, dict]]) -> None:
+def print_botched(simulationReports: List[Union[None, dict]]) -> None:
     redText = "\033[31m"
     orangeText = "\033[38;5;172m"
     yellowText = "\033[33m"
@@ -78,8 +78,8 @@ def print_botched(simulationReport: List[Union[None, dict]]) -> None:
 ⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕
           """+resetTextColor)
     
-    botchedSimulations = [sim for sim in simulationReport if sim["errorMessage"] is not None]
-    print(f"-->{' '*4}drMD failed to complete simulations for {redText}{str(len(botchedSimulations))}{resetTextColor} out of {str(len(simulationReport))} input systems")
+    botchedSimulations = [sim for sim in simulationReports if sim["errorMessage"] is not None]
+    print(f"-->{' '*4}drMD failed to complete simulations for {redText}{str(len(botchedSimulations))}{resetTextColor} out of {str(len(simulationReports))} input systems")
     print(f"-->{' '*4}Simulations on the following systems failed to complete: ")
 
 
@@ -105,8 +105,7 @@ def print_botched(simulationReport: List[Union[None, dict]]) -> None:
                 scriptPath = tracebackLine.split(":")[0]
                 scriptDir = p.dirname(scriptPath)
                 scriptName = p.basename(scriptPath)
-                lineNumber = tracebackLine.split(":")[1].split("in")[0].strip()
-                functionName = tracebackLine.split(":")[1].split("in")[1].strip()
+                lineNumber, functionName = [part.strip() for part in tracebackLine.rsplit(":", 1)[1].split(" in ", 1)]
                 print(f"\t{orangeText}{lineNumber:<10}{yellowText}{functionName:>30}{resetTextColor}\t{scriptDir}/{tealColor}{scriptName}{resetTextColor}")
     print(f"{redText}⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕")
     print(resetTextColor)
@@ -291,6 +290,10 @@ def print_config_error(configDisorders) -> None:
             elif isinstance(argDisorder, dict):
                 loop_disorder_dict(argName, argDisorder, indentationLevel + 1)
 
+    ## a config that could not be read at all arrives here as an exception, not a dictionary of disorders
+    if not isinstance(configDisorders, dict):
+        print(f"{redText}{configDisorders}{resetTextColor}")
+        exit(1)
 
     for infoName, infoDisorders in configDisorders.items():
         if infoDisorders is None:
@@ -445,7 +448,7 @@ def print_pdb_error(pdbDisorders) -> None:
 
 
 if __name__ == "__main__":
-    print_drMD_logo()
+    print_drmd_logo()
     print_pdb_error()
     print_performing_first_aid()
 

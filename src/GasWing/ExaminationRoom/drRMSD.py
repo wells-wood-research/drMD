@@ -25,28 +25,28 @@ def calculate_rmsd(
     universe: mda.Universe,
     reference: mda.Universe,
     selection: str = DEFAULT_RMSD_SELECTION,
-    ref_frame: int = 0,
+    refFrame: int = 0,
 ) -> np.ndarray:
-    rmsd_runner = rms.RMSD(universe, reference, select=selection, ref_frame=ref_frame)
-    rmsd_runner.run()
+    rmsdRunner = rms.RMSD(universe, reference, select=selection, ref_frame=refFrame)
+    rmsdRunner.run()
 
-    results = np.asarray(rmsd_runner.results.rmsd)
+    results = np.asarray(rmsdRunner.results.rmsd)
     if results.ndim == 1:
         results = results[None, :]
 
     if results.shape[1] >= 3:
-        frame_numbers = results[:, 0]
+        frameNumbers = results[:, 0]
         times = results[:, 1]
-        rmsd_values = results[:, 2]
+        rmsdValues = results[:, 2]
     else:
-        frame_numbers = np.arange(results.shape[0], dtype=int)
+        frameNumbers = np.arange(results.shape[0], dtype=int)
         times = np.zeros(results.shape[0], dtype=float)
-        rmsd_values = results[:, 0]
+        rmsdValues = results[:, 0]
 
-    return np.column_stack([frame_numbers, times, rmsd_values])
+    return np.column_stack([frameNumbers, times, rmsdValues])
 
 
-def frame_times_ps(sim_dir: Path, n_frames: int) -> np.ndarray | None:
+def frame_times_ps(simPath: Path, nFrames: int) -> np.ndarray | None:
     """
     Simulation time (ps) of each trajectory frame.
 
@@ -58,103 +58,103 @@ def frame_times_ps(sim_dir: Path, n_frames: int) -> np.ndarray | None:
     Returns:
         np.ndarray | None: One time per frame, or None if vitals_report.csv is missing or does not match
     """
-    vitals_csv = drReportAssets.find_reporter_file(str(sim_dir), "vitals_report.csv")
-    if vitals_csv is None:
+    vitalsCsv = drReportAssets.find_reporter_file(str(simPath), "vitals_report.csv")
+    if vitalsCsv is None:
         return None
     try:
-        times = pd.read_csv(vitals_csv)["Time (ps)"].to_numpy(dtype=float)
+        times = pd.read_csv(vitalsCsv)["Time (ps)"].to_numpy(dtype=float)
     except (KeyError, ValueError, pd.errors.ParserError):
         return None
-    return times if len(times) == n_frames else None
+    return times if len(times) == nFrames else None
 
 
 def calculate_rmsf(
-    pdb_file: Path,
+    pdbFile: Path,
     universe: mda.Universe,
     selection: str = DEFAULT_RMSF_SELECTION,
     stride: int = DEFAULT_STRIDE,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    sampled_positions = np.array([ts.positions.copy() for ts in universe.trajectory[:: max(1, stride)]])
-    if sampled_positions.size == 0:
-        raise ValueError(f"No frames were available for RMSF calculation in {pdb_file}")
+    sampledPositions = np.array([ts.positions.copy() for ts in universe.trajectory[:: max(1, stride)]])
+    if sampledPositions.size == 0:
+        raise ValueError(f"No frames were available for RMSF calculation in {pdbFile}")
 
-    sampled_universe = mda.Universe(str(pdb_file))
-    sampled_universe.load_new(sampled_positions)
+    sampledUniverse = mda.Universe(str(pdbFile))
+    sampledUniverse.load_new(sampledPositions)
 
-    average = align.AverageStructure(sampled_universe, sampled_universe, select=selection, ref_frame=0).run()
+    average = align.AverageStructure(sampledUniverse, sampledUniverse, select=selection, ref_frame=0).run()
     reference = average.results.universe
-    align.AlignTraj(sampled_universe, reference, select=selection, in_memory=True).run()
+    align.AlignTraj(sampledUniverse, reference, select=selection, in_memory=True).run()
 
-    selected_atoms = sampled_universe.select_atoms(selection)
-    if len(selected_atoms) == 0:
-        raise ValueError(f"Selection '{selection}' returned no atoms for {pdb_file}")
+    selectedAtoms = sampledUniverse.select_atoms(selection)
+    if len(selectedAtoms) == 0:
+        raise ValueError(f"Selection '{selection}' returned no atoms for {pdbFile}")
 
-    rmsf_runner = rms.RMSF(selected_atoms).run()
-    return selected_atoms.resids.copy(), np.asarray(rmsf_runner.results.rmsf)
+    rmsfRunner = rms.RMSF(selectedAtoms).run()
+    return selectedAtoms.resids.copy(), np.asarray(rmsfRunner.results.rmsf)
 
 
 def write_output_files(
-    rmsd_path: Path,
-    rmsf_path: Path,
-    rmsd_initial_data: np.ndarray,
-    rmsd_average_data: np.ndarray,
-    rmsf_resids: np.ndarray,
-    rmsf_values: np.ndarray,
-    x_label: str = "Time (ps)",
+    rmsdPath: Path,
+    rmsfPath: Path,
+    rmsdInitialData: np.ndarray,
+    rmsdAverageData: np.ndarray,
+    rmsfResids: np.ndarray,
+    rmsfValues: np.ndarray,
+    xLabel: str = "Time (ps)",
 ) -> None:
-    rmsd_row_count = max(rmsd_initial_data.shape[0], rmsd_average_data.shape[0])
-    rmsd_combined = np.full((rmsd_row_count, 4), np.nan, dtype=float)
+    rmsdRowCount = max(rmsdInitialData.shape[0], rmsdAverageData.shape[0])
+    rmsdCombined = np.full((rmsdRowCount, 4), np.nan, dtype=float)
 
-    if rmsd_initial_data.size:
-        initial_rows = rmsd_initial_data.shape[0]
-        rmsd_combined[:initial_rows, 0] = rmsd_initial_data[:, 0]
-        rmsd_combined[:initial_rows, 1] = rmsd_initial_data[:, 1]
-        rmsd_combined[:initial_rows, 2] = rmsd_initial_data[:, 2]
+    if rmsdInitialData.size:
+        initialRows = rmsdInitialData.shape[0]
+        rmsdCombined[:initialRows, 0] = rmsdInitialData[:, 0]
+        rmsdCombined[:initialRows, 1] = rmsdInitialData[:, 1]
+        rmsdCombined[:initialRows, 2] = rmsdInitialData[:, 2]
 
-    if rmsd_average_data.size:
-        average_rows = rmsd_average_data.shape[0]
-        rmsd_combined[:average_rows, 3] = rmsd_average_data[:, 2]
+    if rmsdAverageData.size:
+        averageRows = rmsdAverageData.shape[0]
+        rmsdCombined[:averageRows, 3] = rmsdAverageData[:, 2]
 
     np.savetxt(
-        rmsd_path.with_suffix(".csv"),
-        rmsd_combined,
-        header=f"Frame,{x_label.replace(' ', '')},RMSD initial(A),RMSD average(A)",
+        rmsdPath.with_suffix(".csv"),
+        rmsdCombined,
+        header=f"Frame,{xLabel.replace(' ', '')},RMSD initial(A),RMSD average(A)",
         fmt=["%.0f", "%.3f", "%.4f", "%.4f"],
         delimiter=",",
     )
 
     np.savetxt(
-        rmsf_path.with_suffix(".csv"),
-        np.column_stack([rmsf_resids, rmsf_values]),
+        rmsfPath.with_suffix(".csv"),
+        np.column_stack([rmsfResids, rmsfValues]),
         header="ResidueID, RMSF(A)",
         fmt=["%d", "%.6f"],
         delimiter=",",
     )
 
 
-def build_rmsd_figure(rmsd_data: np.ndarray, title: str, line_color: str, x_label: str = "Time (ps)") -> go.Figure:
+def build_rmsd_figure(rmsdData: np.ndarray, title: str, lineColor: str, xLabel: str = "Time (ps)") -> go.Figure:
     fig = go.Figure()
-    if rmsd_data.size:
+    if rmsdData.size:
         fig.add_trace(
             go.Scatter(
-                x=rmsd_data[:, 1],
-                y=rmsd_data[:, 2],
+                x=rmsdData[:, 1],
+                y=rmsdData[:, 2],
                 mode="lines",
                 name="RMSD",
-                line=dict(color=line_color, width=2),
-                hovertemplate=f"{x_label}: %{{x:.3f}}<br>RMSD: %{{y:.4f}} Å<extra></extra>",
+                line=dict(color=lineColor, width=2),
+                hovertemplate=f"{xLabel}: %{{x:.3f}}<br>RMSD: %{{y:.4f}} Å<extra></extra>",
             )
         )
     fig.update_layout(
         template="plotly_dark",
         title=title,
-        xaxis_title=x_label,
+        xaxis_title=xLabel,
         yaxis_title="RMSD (Å)",
         height=REPORT_PLOT_HEIGHT,
         margin=dict(l=60, r=30, t=60, b=60),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
-    if not rmsd_data.size:
+    if not rmsdData.size:
         fig.add_annotation(
             text="No RMSD data available.",
             x=0.5,
@@ -166,13 +166,13 @@ def build_rmsd_figure(rmsd_data: np.ndarray, title: str, line_color: str, x_labe
     return fig
 
 
-def build_rmsf_figure(rmsf_resids: np.ndarray, rmsf_values: np.ndarray) -> go.Figure:
+def build_rmsf_figure(rmsfResids: np.ndarray, rmsfValues: np.ndarray) -> go.Figure:
     fig = go.Figure()
-    if rmsf_values.size:
+    if rmsfValues.size:
         fig.add_trace(
             go.Scatter(
-                x=rmsf_resids,
-                y=rmsf_values,
+                x=rmsfResids,
+                y=rmsfValues,
                 mode="lines+markers",
                 name="RMSF",
                 line=dict(color="#ffe14d", width=2),
@@ -189,7 +189,7 @@ def build_rmsf_figure(rmsf_resids: np.ndarray, rmsf_values: np.ndarray) -> go.Fi
         margin=dict(l=60, r=30, t=60, b=60),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
-    if not rmsf_values.size:
+    if not rmsfValues.size:
         fig.add_annotation(
             text="No RMSF data available.",
             x=0.5,
@@ -202,179 +202,179 @@ def build_rmsf_figure(rmsf_resids: np.ndarray, rmsf_values: np.ndarray) -> go.Fi
 
 
 def render_rmsd_report(
-    report_path: Path,
-    sim_dir: Path,
-    topology_path: Path,
-    trajectory_path: Path,
-    rmsd_selection: str,
-    rmsf_selection: str,
+    reportPath: Path,
+    simPath: Path,
+    topologyPath: Path,
+    trajectoryPath: Path,
+    rmsdSelection: str,
+    rmsfSelection: str,
     stride: int,
-    rmsd_initial_data: np.ndarray,
-    rmsd_average_data: np.ndarray,
-    rmsf_resids: np.ndarray,
-    rmsf_values: np.ndarray,
-    rmsd_path: Path,
-    rmsf_path: Path,
-    x_label: str = "Time (ps)",
+    rmsdInitialData: np.ndarray,
+    rmsdAverageData: np.ndarray,
+    rmsfResids: np.ndarray,
+    rmsfValues: np.ndarray,
+    rmsdPath: Path,
+    rmsfPath: Path,
+    xLabel: str = "Time (ps)",
 ) -> None:
-    template_dir = Path(__file__).resolve().parent
-    env = Environment(loader=FileSystemLoader(str(template_dir)), autoescape=True)
+    templateDir = Path(__file__).resolve().parent
+    env = Environment(loader=FileSystemLoader(str(templateDir)), autoescape=True)
     template = env.get_template("rmsd_template.html")
 
-    rmsd_csv = rmsd_path.with_suffix(".csv")
-    rmsf_csv = rmsf_path.with_suffix(".csv")
+    rmsdCsv = rmsdPath.with_suffix(".csv")
+    rmsfCsv = rmsfPath.with_suffix(".csv")
 
-    plot_dir = report_path.parent / "00_plotly_plots"
-    assets_dir = drReportAssets.assets_dir_for_step(str(report_path.parent))
-    css_href = drReportAssets.copy_report_css(str(report_path.parent))
-    rmsd_initial_plot_path = plot_dir / "rmsd_initial_plot.html"
-    rmsd_average_plot_path = plot_dir / "rmsd_average_plot.html"
-    rmsf_plot_path = plot_dir / "rmsf_plot.html"
+    plotDir = reportPath.parent / "00_plotly_plots"
+    assetsDir = drReportAssets.assets_dir_for_step(str(reportPath.parent))
+    cssHref = drReportAssets.copy_report_css(str(reportPath.parent))
+    rmsdInitialPlotPath = plotDir / "rmsd_initial_plot.html"
+    rmsdAveragePlotPath = plotDir / "rmsd_average_plot.html"
+    rmsfPlotPath = plotDir / "rmsf_plot.html"
 
     drReportAssets.write_plotly_figure(
-        build_rmsd_figure(rmsd_initial_data, "RMSD to Initial Structure", "#39ff7a", x_label),
-        str(rmsd_initial_plot_path), assets_dir)
+        build_rmsd_figure(rmsdInitialData, "RMSD to Initial Structure", "#39ff7a", xLabel),
+        str(rmsdInitialPlotPath), assetsDir)
     drReportAssets.write_plotly_figure(
-        build_rmsd_figure(rmsd_average_data, "RMSD to Average Structure", "#33e6ff", x_label),
-        str(rmsd_average_plot_path), assets_dir)
+        build_rmsd_figure(rmsdAverageData, "RMSD to Average Structure", "#33e6ff", xLabel),
+        str(rmsdAveragePlotPath), assetsDir)
     drReportAssets.write_plotly_figure(
-        build_rmsf_figure(rmsf_resids, rmsf_values),
-        str(rmsf_plot_path), assets_dir)
+        build_rmsf_figure(rmsfResids, rmsfValues),
+        str(rmsfPlotPath), assetsDir)
 
-    embedded_csv_files = []
-    for csv_label, csv_path in (
-        ("RMSD", rmsd_csv),
-        ("RMSF", rmsf_csv),
+    embeddedCsvFiles = []
+    for csvLabel, csvPath in (
+        ("RMSD", rmsdCsv),
+        ("RMSF", rmsfCsv),
     ):
-        if csv_path.is_file():
-            embedded_csv_files.append(
+        if csvPath.is_file():
+            embeddedCsvFiles.append(
                 {
-                    "label": csv_label,
-                    "fileName": csv_path.name,
-                    "href": Path(p.relpath(csv_path, report_path.parent)).as_posix(),
+                    "label": csvLabel,
+                    "fileName": csvPath.name,
+                    "href": Path(p.relpath(csvPath, reportPath.parent)).as_posix(),
                 }
             )
 
     context = {
-        "cssHref": css_href,
+        "cssHref": cssHref,
         "rmsd_data": {
-            "systemName": sim_dir.parent.name,
-            "stepName": sim_dir.name,
-            "nFrames": int(rmsd_initial_data.shape[0]),
-            "reportPath": report_path.name,
+            "systemName": simPath.parent.name,
+            "stepName": simPath.name,
+            "nFrames": int(rmsdInitialData.shape[0]),
+            "reportPath": reportPath.name,
             "description": "Interactive RMSD and RMSF analysis for a single trajectory.",
-            "inputRoot": str(sim_dir),
+            "inputRoot": str(simPath),
             "analysisStep": "RMSD / RMSF",
-            "reportTitle": f"RMSD Report - {sim_dir.name}",
-            "topologyPdb": str(topology_path),
-            "trajectoryDcd": str(trajectory_path),
-            "outputDir": str(report_path.parent),
-            "rmsdSelection": rmsd_selection,
-            "rmsfSelection": rmsf_selection,
+            "reportTitle": f"RMSD Report - {simPath.name}",
+            "topologyPdb": str(topologyPath),
+            "trajectoryDcd": str(trajectoryPath),
+            "outputDir": str(reportPath.parent),
+            "rmsdSelection": rmsdSelection,
+            "rmsfSelection": rmsfSelection,
             "stride": stride,
-            "frameCount": int(rmsd_initial_data.shape[0]),
-            "rmsdInitialMean": f"{float(np.nanmean(rmsd_initial_data[:, 2])):.3f}" if rmsd_initial_data.size else "nan",
-            "rmsdAverageMean": f"{float(np.nanmean(rmsd_average_data[:, 2])):.3f}" if rmsd_average_data.size else "nan",
-            "rmsfMax": f"{float(np.nanmax(rmsf_values)):.3f}" if rmsf_values.size else "nan",
-            "rmsdReport": rmsd_path.name,
-            "rmsfReport": rmsf_path.name,
-            "rmsdInitialPlot": Path(p.relpath(rmsd_initial_plot_path, report_path.parent)).as_posix(),
-            "rmsdAveragePlot": Path(p.relpath(rmsd_average_plot_path, report_path.parent)).as_posix(),
-            "rmsfPlot": Path(p.relpath(rmsf_plot_path, report_path.parent)).as_posix(),
-            "embeddedCsvFiles": embedded_csv_files,
+            "frameCount": int(rmsdInitialData.shape[0]),
+            "rmsdInitialMean": f"{float(np.nanmean(rmsdInitialData[:, 2])):.3f}" if rmsdInitialData.size else "nan",
+            "rmsdAverageMean": f"{float(np.nanmean(rmsdAverageData[:, 2])):.3f}" if rmsdAverageData.size else "nan",
+            "rmsfMax": f"{float(np.nanmax(rmsfValues)):.3f}" if rmsfValues.size else "nan",
+            "rmsdReport": rmsdPath.name,
+            "rmsfReport": rmsfPath.name,
+            "rmsdInitialPlot": Path(p.relpath(rmsdInitialPlotPath, reportPath.parent)).as_posix(),
+            "rmsdAveragePlot": Path(p.relpath(rmsdAveragePlotPath, reportPath.parent)).as_posix(),
+            "rmsfPlot": Path(p.relpath(rmsfPlotPath, reportPath.parent)).as_posix(),
+            "embeddedCsvFiles": embeddedCsvFiles,
             "trajectoryRows": [
                 {
-                    "run": sim_dir.name,
-                    "frames": int(rmsd_initial_data.shape[0]),
-                    "rmsdInitialMean": f"{float(np.nanmean(rmsd_initial_data[:, 2])):.3f}" if rmsd_initial_data.size else "nan",
-                    "rmsdAverageMean": f"{float(np.nanmean(rmsd_average_data[:, 2])):.3f}" if rmsd_average_data.size else "nan",
-                    "rmsfPoints": int(rmsf_values.size),
-                    "rmsdFile": rmsd_path.name,
-                    "rmsfFile": rmsf_path.name,
+                    "run": simPath.name,
+                    "frames": int(rmsdInitialData.shape[0]),
+                    "rmsdInitialMean": f"{float(np.nanmean(rmsdInitialData[:, 2])):.3f}" if rmsdInitialData.size else "nan",
+                    "rmsdAverageMean": f"{float(np.nanmean(rmsdAverageData[:, 2])):.3f}" if rmsdAverageData.size else "nan",
+                    "rmsfPoints": int(rmsfValues.size),
+                    "rmsdFile": rmsdPath.name,
+                    "rmsfFile": rmsfPath.name,
                 }
             ],
         }
     }
 
-    report_path.write_text(template.render(**context), encoding="utf-8")
+    reportPath.write_text(template.render(**context), encoding="utf-8")
 
 
 def main(simDir: FilePath) -> None:
-    output_dir = simDir
+    outputDir = simDir
     stride = DEFAULT_STRIDE
-    rmsd_selection = DEFAULT_RMSD_SELECTION
-    rmsf_selection = DEFAULT_RMSF_SELECTION
+    rmsdSelection = DEFAULT_RMSD_SELECTION
+    rmsfSelection = DEFAULT_RMSF_SELECTION
     drMethodsWriter.add_analysis_step_to_log("RMSD")
     drMethodsWriter.add_parameter_to_analysis_log("RMSD", "stepName", "all")
-    drMethodsWriter.add_parameter_to_analysis_log("RMSD", "selectionRMSD", rmsd_selection)
-    drMethodsWriter.add_parameter_to_analysis_log("RMSD", "selectionRMSF", rmsf_selection)
+    drMethodsWriter.add_parameter_to_analysis_log("RMSD", "selectionRMSD", rmsdSelection)
+    drMethodsWriter.add_parameter_to_analysis_log("RMSD", "selectionRMSF", rmsfSelection)
     drMethodsWriter.add_parameter_to_analysis_log("RMSD", "stride", stride)
 
-    sim_dir = Path(simDir).expanduser().resolve()
-    if not sim_dir.is_dir():
-        raise NotADirectoryError(f"Simulation directory does not exist: {sim_dir}")
+    simPath = Path(simDir).expanduser().resolve()
+    if not simPath.is_dir():
+        raise NotADirectoryError(f"Simulation directory does not exist: {simPath}")
 
-    trajectory_path = sim_dir / "trajectory.dcd"
-    topology_path = sim_dir / "trajectory.pdb"
-    if not trajectory_path.is_file():
-        raise FileNotFoundError(f"Trajectory file does not exist: {trajectory_path}")
-    if not topology_path.is_file():
-        raise FileNotFoundError(f"Topology file does not exist: {topology_path}")
+    trajectoryPath = simPath / "trajectory.dcd"
+    topologyPath = simPath / "trajectory.pdb"
+    if not trajectoryPath.is_file():
+        raise FileNotFoundError(f"Trajectory file does not exist: {trajectoryPath}")
+    if not topologyPath.is_file():
+        raise FileNotFoundError(f"Topology file does not exist: {topologyPath}")
 
-    output_path = Path(output_dir).expanduser().resolve() if output_dir else sim_dir
-    output_path.mkdir(parents=True, exist_ok=True)
+    outputPath = Path(outputDir).expanduser().resolve() if outputDir else simPath
+    outputPath.mkdir(parents=True, exist_ok=True)
 
     ## data files live with the other reporters (drCheckup.tidy_up's folder)
-    data_path = output_path / drReportAssets.REPORTERS_DIRNAME
-    data_path.mkdir(parents=True, exist_ok=True)
-    rmsd_path = data_path / "rmsd.dat"
-    rmsf_path = data_path / "rmsf.dat"
-    report_path = output_path / "rmsd_report.html"
+    dataPath = outputPath / drReportAssets.REPORTERS_DIRNAME
+    dataPath.mkdir(parents=True, exist_ok=True)
+    rmsdPath = dataPath / "rmsd.dat"
+    rmsfPath = dataPath / "rmsf.dat"
+    reportPath = outputPath / "rmsd_report.html"
 
-    universe = mda.Universe(str(topology_path), str(trajectory_path))
+    universe = mda.Universe(str(topologyPath), str(trajectoryPath))
 
-    reference_initial = mda.Universe(str(topology_path), str(trajectory_path))
-    rmsd_initial_data = calculate_rmsd(universe, reference_initial, rmsd_selection, ref_frame=0)
+    referenceInitial = mda.Universe(str(topologyPath), str(trajectoryPath))
+    rmsdInitialData = calculate_rmsd(universe, referenceInitial, rmsdSelection, refFrame=0)
 
-    average_structure = align.AverageStructure(universe, universe, select=rmsd_selection, ref_frame=0).run()
-    reference_average = average_structure.results.universe
-    rmsd_average_data = calculate_rmsd(universe, reference_average, rmsd_selection, ref_frame=0)
+    averageStructure = align.AverageStructure(universe, universe, select=rmsdSelection, ref_frame=0).run()
+    referenceAverage = averageStructure.results.universe
+    rmsdAverageData = calculate_rmsd(universe, referenceAverage, rmsdSelection, refFrame=0)
 
-    rmsf_resids, rmsf_values = calculate_rmsf(topology_path, universe, rmsf_selection, stride)
+    rmsfResids, rmsfValues = calculate_rmsf(topologyPath, universe, rmsfSelection, stride)
 
     ## replace MDAnalysis's DCD-header times (meaningless for drMD trajectories) with the real ones
-    times = frame_times_ps(sim_dir, rmsd_initial_data.shape[0])
+    times = frame_times_ps(simPath, rmsdInitialData.shape[0])
     if times is not None:
-        x_label = "Time (ps)"
+        xLabel = "Time (ps)"
     else:
-        times, x_label = rmsd_initial_data[:, 0], "Frame"
-    rmsd_initial_data[:, 1] = times
-    rmsd_average_data[:, 1] = times
+        times, xLabel = rmsdInitialData[:, 0], "Frame"
+    rmsdInitialData[:, 1] = times
+    rmsdAverageData[:, 1] = times
 
     write_output_files(
-        rmsd_path,
-        rmsf_path,
-        rmsd_initial_data,
-        rmsd_average_data,
-        rmsf_resids,
-        rmsf_values,
-        x_label,
+        rmsdPath,
+        rmsfPath,
+        rmsdInitialData,
+        rmsdAverageData,
+        rmsfResids,
+        rmsfValues,
+        xLabel,
     )
     render_rmsd_report(
-        report_path=report_path,
-        sim_dir=sim_dir,
-        topology_path=topology_path,
-        trajectory_path=trajectory_path,
-        rmsd_selection=rmsd_selection,
-        rmsf_selection=rmsf_selection,
+        reportPath=reportPath,
+        simPath=simPath,
+        topologyPath=topologyPath,
+        trajectoryPath=trajectoryPath,
+        rmsdSelection=rmsdSelection,
+        rmsfSelection=rmsfSelection,
         stride=stride,
-        rmsd_initial_data=rmsd_initial_data,
-        rmsd_average_data=rmsd_average_data,
-        rmsf_resids=rmsf_resids,
-        rmsf_values=rmsf_values,
-        rmsd_path=rmsd_path,
-        rmsf_path=rmsf_path,
-        x_label=x_label,
+        rmsdInitialData=rmsdInitialData,
+        rmsdAverageData=rmsdAverageData,
+        rmsfResids=rmsfResids,
+        rmsfValues=rmsfValues,
+        rmsdPath=rmsdPath,
+        rmsfPath=rmsfPath,
+        xLabel=xLabel,
     )
 
 

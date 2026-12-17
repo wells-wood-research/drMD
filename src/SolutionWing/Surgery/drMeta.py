@@ -94,7 +94,10 @@ def run_metadynamics(prmtop: app.Topology,
     meta.step(simulation, sim["nSteps"] - stepsDone)
 
     # Return checkpoint file for continuing simulation
-    return save_metadynamics_outputs(simulation, meta, simDir, stepName, refPdb, config)
+    saveXml = save_metadynamics_outputs(simulation, meta, simDir, stepName, refPdb, config)
+    ## log the biases again: CCS biases record their final refitted slope at the end of the run
+    drMethodsWriter.add_parameter_to_simulation_log(stepName, "biases", metaDynamicsInfo["biases"])
+    return saveXml
 ########################################################################################################
 def remove_stale_bias_files(saveFile: str, simDir: str) -> None:
     """
@@ -214,8 +217,8 @@ def create_metadynamics(system: openmm.System, biasVariables: list, ccsSteerings
                           biasDir=simDir)
     if len(ccsSteerings) > 0:
         # CCS biases need CCS calculating during the run (walls / steering, and the calibration summary)
-        ccsInterval: int = int(min(b["ccsInfo"].get("interval", 10) for b in metaDynamicsInfo["biases"]
-                                   if str(b["biasVar"]).upper() == "CCS"))
+        ccsInterval: int = max(1, int(min(b["ccsInfo"].get("interval", 10) for b in metaDynamicsInfo["biases"]
+                                          if str(b["biasVar"]).upper() == "CCS")))
         meta: metadynamics.Metadynamics = CCSMetadynamics(**metaArgs,
                                                           ccsSteerings=ccsSteerings,
                                                           ccsInterval=ccsInterval,
@@ -298,7 +301,6 @@ def save_metadynamics_outputs(simulation: app.Simulation, meta: metadynamics.Met
     # save simulation as XML
     saveXml: str = p.join(simDir, f"{stepName}.xml")
     simulation.saveState(saveXml)
-    drFixer.reset_chains_residues(refPdb, endPointPdb, config)
 
     ## get free energy and write to csv
     metadynamicsFreeEnergy = meta.getFreeEnergy()
@@ -602,7 +604,8 @@ def build_coordination_force(bias: dict, atomCoords: list, atomIndexes: list, to
     seqSep: np.ndarray = np.where(sameChain, np.abs(residueIndexes[iIdx] - residueIndexes[jIdx]), np.inf)
     keep: np.ndarray = seqSep >= minSequenceSeparation
     if seqSepRange is not None:
-        keep &= (seqSep >= seqSepRange[0]) & (seqSep < seqSepRange[1])
+        ## (an infinite upper bound keeps pairs on different chains, whose separation is infinite)
+        keep &= (seqSep >= seqSepRange[0]) & ((seqSep < seqSepRange[1]) | np.isinf(seqSepRange[1]))
     if nativeContactsOnly:
         keep &= distances < nativeCutoff
     iIdx, jIdx, distances = iIdx[keep], jIdx[keep], distances[keep]
@@ -628,8 +631,8 @@ def build_coordination_force(bias: dict, atomCoords: list, atomIndexes: list, to
     coordinationForce: openmm.CustomCentroidBondForce = openmm.CustomCentroidBondForce(2, switchingExpression)
     # Equal weights so each group sits at the geometric centre of its selected atoms (matches initialValue)
     for res in residues:
-        group: list = residueGroups[res]
-        coordinationForce.addGroup(group, [1.0] * len(group))
+        groupIndexes: list = residueGroups[res]
+        coordinationForce.addGroup(groupIndexes, [1.0] * len(groupIndexes))
     for groupA, groupB in pairs:
         coordinationForce.addBond([groupA, groupB], [])
 
@@ -739,13 +742,13 @@ def calculate_ccs_shadowscreen(pdbFile: str, probe: str = "N2", rotations: int =
         raise FileNotFoundError(f"ShadowScreen binary not found at {SHADOWSCREEN_EXE}")
     if not os.access(SHADOWSCREEN_EXE, os.X_OK):
         os.chmod(SHADOWSCREEN_EXE, os.stat(SHADOWSCREEN_EXE).st_mode | 0o755)
-    command: list = [SHADOWSCREEN_EXE, pdbFile, str(rotations), str(resolution), "--gas", str(probe), "--ccs"]
+    commandArgs: list = [SHADOWSCREEN_EXE, pdbFile, str(rotations), str(resolution), "--gas", str(probe), "--ccs"]
     if str(representation).upper() in COARSE_GRAINED_REPRESENTATIONS:
-        command.append("--cg")
+        commandArgs.append("--cg")
     try:
-        result = subprocess.run(command, capture_output=True, check=True, text=True, env=os.environ)
+        result = subprocess.run(commandArgs, capture_output=True, check=True, text=True, env=os.environ)
     except subprocess.CalledProcessError as exc:
-        raise RuntimeError(f"ShadowScreen failed ({' '.join(command)}): {exc.stderr or exc.stdout}") from exc
+        raise RuntimeError(f"ShadowScreen failed ({' '.join(commandArgs)}): {exc.stderr or exc.stdout}") from exc
     return float(result.stdout.strip().splitlines()[-1])
 ########################################################################################################
 ## Steering proxies: how each collective variable (CV) moves as CCS grows
@@ -1438,7 +1441,6 @@ def build_ccs_sms_proxy(bias: dict, positionsNm: np.ndarray, atomIndexes: list, 
         drLogger.log_info(f"WARNING: CCS bias: with the starting slope the SMS predictor saturates at {ccsCeiling:.1f} A^2, below the "
                           f"top of the CCS window ({ccsSteering.maxCCS:.1f} A^2): the window can only be reached if the refitted "
                           "slope is larger. Give calibrationPdbs or a larger slope to be sure.", True)
-        ccsCeiling = max(ccsCeiling, ccsSteering.maxCCS + 1.0)
     if ccsSteering.minCCS < ccsFloor:
         drLogger.log_info(f"WARNING: CCS bias: the CCS window starts below the hard-sphere floor of the SMS predictor "
                           f"({ccsFloor:.1f} A^2): the CV cannot push the CCS that low. Lower hardSphereScale, or use proxy: RG.", True)
@@ -1454,7 +1456,7 @@ def build_ccs_sms_proxy(bias: dict, positionsNm: np.ndarray, atomIndexes: list, 
     lowEdge = ccsRef - gridScale * (ccsRef - lowEdge) if lowEdge < ccsRef else lowEdge
     highEdge = ccsRef + gridScale * (highEdge - ccsRef) if highEdge > ccsRef else highEdge
     bias.setdefault("minValue", round(max(lowEdge - 5 * biasWidth, 0.5 * ccsFloor), 1))
-    bias.setdefault("maxValue", round(min(highEdge + 5 * biasWidth, full["ccsRef"] + full["slope"] / full["r1Ref"]), 1))
+    bias.setdefault("maxValue", round(min(highEdge + 5 * biasWidth, ccsCeiling), 1))
     if ccsSteering.adaptive:
         ccsSteering.slopeRatioRange = (adaptive_ratio_floor(ccsRef, ccsSteering.minCCS, ccsSteering.maxCCS,
                                                             float(bias["minValue"]), float(bias["maxValue"])),
@@ -1625,12 +1627,12 @@ class CCSMetadynamics(metadynamics.Metadynamics):
 
     def _addGaussian(self, position, height, context):
         # Move the Gaussian against the direction we want the CV to go, so the bias pushes it that way (RG / CN only)
-        shiftedPosition: list = list(position)
+        shiftedCoordinates: list = list(position)
         for steering in self.ccsSteerings:
             if steering.steer:
                 variable = self.variables[steering.varIndex]
-                shiftedPosition[steering.varIndex] -= steering.direction * steering.offset * variable.biasWidth
-        super()._addGaussian(shiftedPosition, height, context)
+                shiftedCoordinates[steering.varIndex] -= steering.direction * steering.offset * variable.biasWidth
+        super()._addGaussian(shiftedCoordinates, height, context)
 
         self.update_walls(context)
         self._nDeposited += 1

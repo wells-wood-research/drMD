@@ -20,12 +20,12 @@ from os import PathLike
 
 
 #########################################################################################################################
-def firstAid_handler():
+def first_aid_handler():
     """
     A decorator that handles firstAid retries.
 
     Applied in drOperator.py to every simulation step except energy minimisation:
-        simulationFunction = drFirstAid.firstAid_handler()(simulationFunction)
+        simulationFunction = drFirstAid.first_aid_handler()(simulationFunction)
 
     How it works:
 
@@ -111,7 +111,7 @@ def run_first_aid_protocol(retries: int, maxRetries: int, *args, **kwargs):
     simDir: Union[PathLike, str] = p.join(runOutDir, kwargs["sim"]["stepName"])
     ## look for checkpoint file of exploded simulation
     ## if none found, simulation has exploded on first step, try simulation again
-    firstAidDir, explodedCheckpoint = pre_firstAid_processing(simDir, retries)
+    firstAidDir, explodedCheckpoint = pre_first_aid_processing(simDir, retries)
     ## if no checkpoint file is found, simulation has exploded on first step
     ## in this case, reload from the original saveFile from the preceding run
     if explodedCheckpoint is None:
@@ -129,7 +129,7 @@ def run_first_aid_protocol(retries: int, maxRetries: int, *args, **kwargs):
         subject=f"{p.basename(str(runOutDir))} / {kwargs['sim']['stepName']}",
     )
     ## prepare arguments for firstAid simulation
-    kwargs: Dict = prepare_arguments_for_firstAid(kwargs, firstAidDir, explodedCheckpoint, retries)
+    kwargs: Dict = prepare_arguments_for_first_aid(kwargs, firstAidDir, explodedCheckpoint, retries)
     ## run firstAid simulation using modified keyword arguments
     ## if it fails, fall back to resuming from where the simulation crashed
     saveFile: Union[PathLike, str] = explodedCheckpoint
@@ -168,10 +168,10 @@ def get_nsteps_at_crash(explodedCheckpoint: Union[PathLike, str], prmtop: app.Am
         with open(explodedCheckpoint, 'rb') as f:
             simulation.context.loadCheckpoint(f.read())
         ## get the number of steps from the context
-        nsteps: int = simulation.context.getStepCount()
+        stepCount: int = simulation.context.getStepCount()
     except:
-        nsteps = 0
-    return nsteps    
+        stepCount = 0
+    return stepCount    
 
 #######################################################################
 def reset_keyword_arguments(kwargs: dict, outDir: Union[PathLike, str], currentNsteps: int):
@@ -195,7 +195,7 @@ def reset_keyword_arguments(kwargs: dict, outDir: Union[PathLike, str], currentN
 
     return kwargs
 #######################################################################
-def prepare_arguments_for_firstAid(kwargs: dict,
+def prepare_arguments_for_first_aid(kwargs: dict,
                                   firstAidDir: Union[PathLike, str],
                                     explodedCheckpoint: Union[PathLike, str],
                                       retries: int) -> dict:
@@ -221,7 +221,7 @@ def prepare_arguments_for_firstAid(kwargs: dict,
     return kwargs
 
 #######################################################################
-def pre_firstAid_processing(simDir: Union[PathLike, str],
+def pre_first_aid_processing(simDir: Union[PathLike, str],
                            retries: int) -> Tuple[Union[PathLike, str], Union[PathLike, str]]:
     """
     A simulation has just crashed, probably due to a numerical error!
@@ -287,7 +287,7 @@ def rename_output_files(outDir: Union[PathLike, str], retries: int) -> int:
                        p.join(outDir,f"{p.splitext(file)[0]}_partial_{str(partialNumber)}{p.splitext(file)[1]}"))
     return partialNumber
 #######################################################################
-def run_firstAid_energy_minimisation(prmtop: str,
+def run_first_aid_energy_minimisation(prmtop: str,
                                       inpcrd: str,
                                         sim: dict,
                                           saveFile: str,
@@ -339,7 +339,7 @@ def run_firstAid_energy_minimisation(prmtop: str,
                                                       config= config)
     return firstAidSaveFile
 #######################################################################
-def run_firstAid_npt_simulation(prmtop: str, inpcrd: str, sim: dict, saveFile: str, outDir: str, platform: openmm.Platform, refPdb: str, firstAidTries: int, config: dict) -> str:
+def run_first_aid_npt_simulation(prmtop: str, inpcrd: str, sim: dict, saveFile: str, outDir: str, platform: openmm.Platform, refPdb: str, firstAidTries: int, config: dict) -> str:
 
     firstAidSimInfo =  {
         "stepName" : f"firstAid_step_NpT_{firstAidTries}",
@@ -370,7 +370,7 @@ def run_energy_minimisation_then_npt(prmtop: str, inpcrd: str, sim: dict, saveFi
 
     emFailed: bool = False
     try:
-        firstAidSaveFile_energyMinimisation = run_firstAid_energy_minimisation(prmtop = prmtop,
+        firstAidSaveFileEnergyMinimisation = run_first_aid_energy_minimisation(prmtop = prmtop,
                                                                             inpcrd = inpcrd,
                                                                               sim = sim,
                                                                                 outDir = outDir,
@@ -383,16 +383,16 @@ def run_energy_minimisation_then_npt(prmtop: str, inpcrd: str, sim: dict, saveFi
     except Exception:
         emFailed = True
     if emFailed:
-        firstAidSaveFile_energyMinimisation  = saveFile
+        firstAidSaveFileEnergyMinimisation  = saveFile
     nptFailed = False
     try:
-        firstAidSaveFile_nptSimulation = run_firstAid_npt_simulation(prmtop = prmtop,
+        firstAidSaveFileNptSimulation = run_first_aid_npt_simulation(prmtop = prmtop,
                                                                   inpcrd = inpcrd,
                                                                     sim = sim,
                                                                       outDir = outDir,
                                                                         platform = platform,
                                                                           refPdb = refPdb,
-                                                                            saveFile = firstAidSaveFile_energyMinimisation,
+                                                                            saveFile = firstAidSaveFileEnergyMinimisation,
                                                                               firstAidTries=firstAidTries,
                                                                                 config=config)
     ## if npt step fails, return em savefile
@@ -403,7 +403,7 @@ def run_energy_minimisation_then_npt(prmtop: str, inpcrd: str, sim: dict, saveFi
     if nptFailed and emFailed:
         return saveFile
     elif nptFailed:
-        return firstAidSaveFile_energyMinimisation
+        return firstAidSaveFileEnergyMinimisation
     else:
-        return firstAidSaveFile_nptSimulation
+        return firstAidSaveFileNptSimulation
     

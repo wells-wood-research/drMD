@@ -39,7 +39,7 @@ def main(batchConfigYaml: Optional[FilePath] = None) -> None:
         Nothing
     '''
     ## print drMD logo
-    drSplash.print_drMD_logo()
+    drSplash.print_drmd_logo()
 
     ## if run from command line, use argpass to get batch config file
     if __name__ == "__main__":
@@ -161,7 +161,7 @@ def run_serial(batchConfig: Dict) -> None:
         runConfigYaml: FilePath = drConfigWriter.make_per_protein_config(pdbFile, batchConfig)
         pdbName = p.splitext(p.basename(pdbFile))[0]
         try:
-            drOperator.drMD_protocol(runConfigYaml)
+            drOperator.drmd_protocol(runConfigYaml)
         except Exception as e:
             errorData = handle_exceptions(e, pdbName)
             botchedSimulations.append(errorData)
@@ -174,19 +174,19 @@ def handle_exceptions(e, pdbName):
     if tb:
         ## innermost frame first
         tb.reverse()
-        fullTraceBack = [f"{frame.filename}:{frame.lineno} in {frame.name}" for frame in tb]
+        tracebackLines = [f"{frame.filename}:{frame.lineno} in {frame.name}" for frame in tb]
         ## report the innermost frame, where the error was raised
-        last_frame = tb[0]
-        functionName = last_frame.name
-        lineNumber = last_frame.lineno
-        lineOfCode = last_frame.line
-        scriptName = last_frame.filename
+        lastFrame = tb[0]
+        functionName = lastFrame.name
+        lineNumber = lastFrame.lineno
+        lineOfCode = lastFrame.line
+        scriptName = lastFrame.filename
     else:
         functionName = 'Unknown'
         lineNumber = 'Unknown'
         lineOfCode = 'Unknown'
         scriptName = 'Unknown'
-        fullTraceBack = []
+        tracebackLines = []
     
     errorType = type(e).__name__
     errorData: dict = {
@@ -197,7 +197,7 @@ def handle_exceptions(e, pdbName):
         "lineNumber": lineNumber,
         "lineOfCode": lineOfCode,
         "scriptName": scriptName,
-        "fullTraceBack": fullTraceBack
+        "fullTraceBack": tracebackLines
     }
     return errorData
 
@@ -264,9 +264,9 @@ def per_core_worker(batchedArgsWithPos: Tuple[List[Tuple[FilePath, Dict]], int])
     ## create a dummy progress bar to be used for printing logs
     if pos == -1:
         with tqdm(total=1, position=0, bar_format='{desc}', 
-                  colour="#000000", leave=True) as dummy_progress:
-            dummy_progress.set_description_str("Logs:")
-            dummy_progress.refresh()
+                  colour="#000000", leave=True) as dummyProgress:
+            dummyProgress.set_description_str("Logs:")
+            dummyProgress.refresh()
     ## run simulations in parallel
     else:
         with tqdm(desc=f"Core {str(pos)}", total=len(batchedArgs), 
@@ -277,13 +277,13 @@ def per_core_worker(batchedArgsWithPos: Tuple[List[Tuple[FilePath, Dict]], int])
                 pdbName = p.splitext(p.basename(pdbFile))[0]
                 runConfigYaml: FilePath = drConfigWriter.make_per_protein_config(pdbFile, batchConfig)
                 try:
-                    drOperator.drMD_protocol(runConfigYaml)
+                    drOperator.drmd_protocol(runConfigYaml)
         
                 except Exception as e:
                     errorData = handle_exceptions(e, pdbName)
                     perWorkerBotchedSimulations.append(errorData)
-                    continue
-                progress.update(1)
+                finally:
+                    progress.update(1)
             progress.close()  
     return perWorkerBotchedSimulations
 ######################################################################################################

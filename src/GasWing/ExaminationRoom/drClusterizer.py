@@ -14,7 +14,7 @@ from UtilitiesCloset import drSelector, drListInitiator
 from pdbUtils import pdbUtils
 
 ## CLEAN CODE
-from typing import Dict, Union, List
+from typing import Dict, Union, List, Optional
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 #######################################################################
 def clustering_manager(pathInfo: Dict, clusterInfo: Dict) -> List[FilePath]: 
@@ -107,14 +107,14 @@ def rmsd_clustering_protocol(inDir: DirectoryPath, clusterInfo: Dict[str, Union[
     traj.superpose(traj[0])
 
     # Convert trajectory to RMSD matrix
-    rmsdMatrix: np.ndarray = convert_traj_to_rmsdMatrix(traj,clusterSelectionAtomIndexes)
+    rmsdMatrix: np.ndarray = convert_traj_to_rmsd_matrix(traj,clusterSelectionAtomIndexes)
 
     # Perform clustering and save the clusters to PDB files
     clusterPdbs: List[FilePath] = kmeans_clusters_to_pdb(rmsdMatrix, nClusters, thisClusterDir, traj, protName)
     
     return clusterPdbs
 #######################################################################
-def convert_traj_to_rmsdMatrix(traj: md.Trajectory, atomIndexes: List[int]) -> np.ndarray:
+def convert_traj_to_rmsd_matrix(traj: md.Trajectory, atomIndexes: List[int]) -> np.ndarray:
     """
     Converts a trajectory to an RMSD matrix.
 
@@ -142,7 +142,8 @@ def kmeans_clusters_to_pdb(rmsdMatrix: np.ndarray,
                             bestK: int,
                               outDir: DirectoryPath,
                                 traj: md.Trajectory,
-                                protName: str) -> List[FilePath]:
+                                protName: str,
+                                kmeansModel: Optional[KMeans] = None) -> List[FilePath]:
     """
     Saves the cluster centers of a k-means clustering to PDB files.
 
@@ -152,6 +153,8 @@ def kmeans_clusters_to_pdb(rmsdMatrix: np.ndarray,
         outDir (DirectoryPath): The output directory.
         traj (md.Trajectory): The input trajectory.
         protName (str): The system name, used as a prefix for the output PDB file names.
+        kmeansModel (KMeans | None): An already fitted model to take the cluster centres from, so that
+            cluster numbers match the caller's. If None, a new model is fitted.
 
     Returns:
         clusterPdbs (List[FilePath]): The list of cluster PDB files.
@@ -162,9 +165,12 @@ def kmeans_clusters_to_pdb(rmsdMatrix: np.ndarray,
     if bestK == -1:
         bestK = find_best_k_with_silhouette(rmsdMatrix)
 
-    ## create a KMeans object and fit it to the RMSD matrix
-    kmeansModel = KMeans(n_clusters=bestK)  # Create a KMeans object
-    _ = kmeansModel.fit_predict(rmsdMatrix)  # Fit the KMeans object to the RMSD matrix
+    ## create a KMeans object and fit it to the RMSD matrix (unless the caller has already fitted one)
+    if kmeansModel is None:
+        kmeansModel = KMeans(n_clusters=bestK)
+        kmeansModel.fit(rmsdMatrix)
+    else:
+        bestK = len(kmeansModel.cluster_centers_)
 
     ## create an empty list to store pdb file locations
     clusterPdbs: List[FilePath] = []
@@ -203,19 +209,19 @@ def find_best_k_with_silhouette(rmsdMatrix: np.ndarray) -> int:
     ## the silhouette score needs 2 <= number of clusters <= number of samples - 1
     nSamples: int = len(rmsdMatrix)
     silhouetteScores: List[float] = []
-    testedK: List[int] = []
+    testedKs: List[int] = []
     for nClusters in range(2, min(25, nSamples)):
         kmeans = KMeans(n_clusters=nClusters)
-        cluster_labels: np.ndarray = kmeans.fit_predict(rmsdMatrix)
+        clusterLabels: np.ndarray = kmeans.fit_predict(rmsdMatrix)
         ## identical points can leave fewer distinct clusters than requested
-        if not 2 <= len(np.unique(cluster_labels)) <= nSamples - 1:
+        if not 2 <= len(np.unique(clusterLabels)) <= nSamples - 1:
             continue
-        silhouetteScores.append(silhouette_score(rmsdMatrix, cluster_labels))
-        testedK.append(nClusters)
+        silhouetteScores.append(silhouette_score(rmsdMatrix, clusterLabels))
+        testedKs.append(nClusters)
     ## too few (distinct) samples to compare cluster numbers: use a single cluster
-    if not testedK:
+    if not testedKs:
         return 1
-    bestK: int = testedK[int(np.argmax(silhouetteScores))]
+    bestK: int = testedKs[int(np.argmax(silhouetteScores))]
 
     return bestK    
 

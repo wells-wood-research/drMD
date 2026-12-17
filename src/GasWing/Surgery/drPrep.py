@@ -1,5 +1,6 @@
 ## BASIC PYTHON LIBRARIES
 import os
+import shlex
 from os import path as p
 import subprocess
 import string
@@ -78,18 +79,18 @@ def prep_protocol(config: dict) -> Tuple[str, str, str]:
     drMethodsWriter.add_protein_to_preparation_log(protName)
     ######### MAIN PREP PROTOCOL #########
     if "ligandInfo" in config:
-        GasPdb, inputCoords, amberParams = ligand_prep_protocol(config=config,
+        gasPdb, inputCoordFile, amberParamFile = ligand_prep_protocol(config=config,
                                                                 protName=protName,
                                                                 prepDir=prepDir)
     else:
-        GasPdb, inputCoords, amberParams = no_ligand_prep_protocol(config=config,
+        gasPdb, inputCoordFile, amberParamFile = no_ligand_prep_protocol(config=config,
                                                                     protName=protName,
                                                                     prepDir=prepDir)
 
     drLogger.log_info(f"Prep steps complete for {protName}!",True)
     drLogger.close_logging()
 
-    return GasPdb, inputCoords, amberParams
+    return gasPdb, inputCoordFile, amberParamFile
 #####################################################################################
 def no_ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath) -> Tuple[FilePath, FilePath, FilePath]:
     ## SPLIT INPUT PDB INTO PROT AND IONS IF PRESENT
@@ -119,16 +120,16 @@ def no_ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath)
     ## MAKE AMBER PARAMETER FILES WITH TLEAP
     drLogger.log_info(f"Solvating, Charge Balancing and Creating parameters for {protName}...")
 
-    inputCoords, amberParams, GasPdb = make_amber_params(outDir = protPrepDir,
+    inputCoordFile, amberParamFile, gasPdb = make_amber_params(outDir = protPrepDir,
                                                     pdbFile= protPdb,
                                                 outName= outName, 
                                                 nonCannonicalAminoAcidData=nonCannonicalAminoAcidData,
                                                 config = config)
     
-    drFixer.renumber_pdb_atom_serials(GasPdb)
-    GasPdb = drFixer.reset_chains_residues(protPdb, GasPdb, config)
+    drFixer.renumber_pdb_atom_serials(gasPdb)
+    gasPdb = drFixer.reset_chains_residues(protPdb, gasPdb, config)
 
-    return GasPdb, inputCoords, amberParams
+    return gasPdb, inputCoordFile, amberParamFile
 
 
 #####################################################################################
@@ -165,7 +166,7 @@ def ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath) ->
     mergedPdb: FilePath = drFixer.reset_atom_numbers(pdbFile=mergedPdb)
 
     ## MAKE AMBER PARAMETER FILES WITH TLEAP
-    inputCoords, amberParams, GasPdb = make_amber_params(outDir=wholePrepDir,
+    inputCoordFile, amberParamFile, gasPdb = make_amber_params(outDir=wholePrepDir,
                                                         ligandFileDict=ligandFileDict,
                                                         nonCannonicalAminoAcidData=nonCannonicalAminoAcidData,
                                                         pdbFile=mergedPdb,
@@ -173,8 +174,8 @@ def ligand_prep_protocol(config: dict, protName: str, prepDir: DirectoryPath) ->
                                                         outName=outName)
     
     drFixer.renumber_pdb_atom_serials(mergedPdb)
-    niceChainsPdb = drFixer.reset_chains_residues(mergedPdb, GasPdb, config)
-    return niceChainsPdb, inputCoords, amberParams
+    niceChainsPdb = drFixer.reset_chains_residues(mergedPdb, gasPdb, config)
+    return niceChainsPdb, inputCoordFile, amberParamFile
 
 #####################################################################################
 def get_non_cannonical_amino_acid_data(protPdb: FilePath, config: dict) -> dict[dict]:
@@ -224,12 +225,13 @@ def choose_to_skip_prep(config: dict, prepDir: DirectoryPath, protName: str) -> 
         Tuple[FilePath, FilePath, FilePath]: A tuple containing the paths to the merged PDB file, input coordinates file, and Amber parameter files.
     """
     ## init some false booleans for check later
-    amberParams = False
-    inputCoords = False
+    amberParamFile = False
+    inputCoordFile = False
     pdbFile = False
     ## check if prmtop, inpcrd, and pdb files exist in prep dir
 
-    if "ligandInfo" in config:
+    ## (systems with ions but no ligand are also assembled in WHOLE)
+    if "ligandInfo" in config or p.isdir(p.join(prepDir, "IONS")):
         completePrepDir = p.join(prepDir,"WHOLE")
     else:
         completePrepDir = p.join(prepDir,"PROT")
@@ -237,15 +239,15 @@ def choose_to_skip_prep(config: dict, prepDir: DirectoryPath, protName: str) -> 
     if p.isdir(p.join(completePrepDir)):
         for file in os.listdir(completePrepDir):
             if p.splitext(file)[1] == ".prmtop":
-                amberParams: FilePath = p.join(completePrepDir,file)
+                amberParamFile: FilePath = p.join(completePrepDir,file)
             elif p.splitext(file)[1] == ".inpcrd":
-                inputCoords: FilePath = p.join(completePrepDir,file)
+                inputCoordFile: FilePath = p.join(completePrepDir,file)
             if p.splitext(file)[1] == ".pdb" and file.endswith("_Gas.pdb"):
                 pdbFile: FilePath = p.join(completePrepDir, file)
 
     ## return to drOperator if files already have been made
-    if p.isfile(amberParams) and p.isfile(inputCoords) and p.isfile(pdbFile):
-        return True, (pdbFile, inputCoords, amberParams)
+    if p.isfile(amberParamFile) and p.isfile(inputCoordFile) and p.isfile(pdbFile):
+        return True, (pdbFile, inputCoordFile, amberParamFile)
     else:
         return False, None
 #####################################################################################
@@ -405,14 +407,14 @@ def ligand_protonation(
     else:
 
         # # find pdb ligand pdb file
-        ligPdb_H: FilePath = p.join(ligPrepDir, f"{ligandName}_H.pdb")
+        ligPdbH: FilePath = p.join(ligPrepDir, f"{ligandName}_H.pdb")
 
         # Protonate the ligand using Open Babel
-        obabelCommand: str = f"obabel {ligPdb} -O {ligPdb_H} -h"
-        run_with_log(obabelCommand, "Ligand protonation with openbabel", ligPdb_H)
+        obabelCommand: str = f"obabel {ligPdb} -O {ligPdbH} -h"
+        run_with_log(obabelCommand, "Ligand protonation with openbabel", ligPdbH)
 
-        ligandPdbs.append(ligPdb_H)
-        return ligPdb_H, ligandPdbs
+        ligandPdbs.append(ligPdbH)
+        return ligPdbH, ligandPdbs
 
 ###############################  MOL2 CREATION #####################################
 def ligand_mol2(
@@ -464,7 +466,7 @@ def ligand_mol2(
             f"antechamber -i {ligPdb} -fi pdb -o {ligMol2} -fo mol2 -c bcc -s 2 -nc {charge}"
         )
         # Run antechamber and log the command
-        antechamberOut = p.join(inputDir, "sqm.out")
+        antechamberOut = p.join(ligandPrepDir, "sqm.out")
         run_with_log(antechamberCommand, "Ligand charge calculation with antechamber", ligMol2, antechamberOut)
         # Copy to ligParamDir for future use
         copy(ligMol2, p.join(ligandParamDir, f"{ligandName}.mol2"))
@@ -650,9 +652,9 @@ def prepare_protein_structure(config: Dict, outDir: DirectoryPath, protName: str
     chargeMethod = str(config["miscInfo"]["chargeMethod"]).lower()
     chargeDetails: dict = {}
     if chargeMethod == "simple":
-        protPqr= drCharger.SimpleCharger(protPdb, targetCharge, chargeDetails)
+        protPqr= drCharger.simple_charger(protPdb, targetCharge, chargeDetails)
     elif chargeMethod == "dynamic":
-        protPqr= drCharger.DynamicCharger(protPdb, targetCharge, chargeDetails)
+        protPqr= drCharger.dynamic_charger(protPdb, targetCharge, chargeDetails)
     else:
         raise ValueError(f"Unknown chargeMethod {config['miscInfo']['chargeMethod']}: use simple or dynamic")
 
@@ -848,15 +850,15 @@ def make_amber_params(
 
     pdbFile, disulphideAtomPairs = prepare_disulphides(outDir, pdbFile, outName)
 
-    ForcefieldDict = get_forcefield_dict(config)
-    proteinff = ForcefieldDict["protein"]
-    ion1ff = ForcefieldDict["ion1"]
-    ion2ff = ForcefieldDict["ion2"]
+    forcefieldDict = get_forcefield_dict(config)
+    proteinff = forcefieldDict["protein"]
+    ion1ff = forcefieldDict["ion1"]
+    ion2ff = forcefieldDict["ion2"]
 
-    tleapInput, GasPdb = write_tleap_input(outDir, pdbFile, outName, ForcefieldDict,
+    tleapInput, gasPdb = write_tleap_input(outDir, pdbFile, outName, forcefieldDict,
                                            disulphideAtomPairs, ligandFileDict, nonCannonicalAminoAcidData)
 
-    amberParams: FilePath = run_tleap(outDir, outName, tleapInput)
+    amberParamFile: FilePath = run_tleap(outDir, outName, tleapInput)
 
     drMethodsWriter.add_parameter_to_prep_log(outName, "forceFields", {
         "protein": proteinff.split('.')[-1],
@@ -865,14 +867,14 @@ def make_amber_params(
         "general": "gaff2"
     })
 
-    log_ion_counts(outName, GasPdb)
+    log_ion_counts(outName, gasPdb)
 
     fix_dihedral_periodicity(outName)
 
     # Reset chain and residue IDs in Amber PDB file
-    GasPdb: FilePath = p.join(outDir, GasPdb)
-    inputCoords: FilePath = p.join(outDir, f"{outName}.inpcrd")
-    return inputCoords, amberParams, GasPdb
+    gasPdb: FilePath = p.join(outDir, gasPdb)
+    inputCoordFile: FilePath = p.join(outDir, f"{outName}.inpcrd")
+    return inputCoordFile, amberParamFile, gasPdb
 #####################################################################################
 def prepare_disulphides(outDir: DirectoryPath, pdbFile: FilePath, outName: str) -> Tuple[FilePath, List[Tuple[int, int]]]:
     """
@@ -900,11 +902,11 @@ def get_forcefield_dict(config: Dict) -> dict:
     """
     Look up the force field files for the protein and water models given in config["miscInfo"]["forcefield"].
     """
-    SytemFF: dict = config["miscInfo"]["forcefield"]
-    ForcefieldDict = drForcefield.Forcefield(SytemFF['protein'], SytemFF['water'])
-    return ForcefieldDict
+    systemFF: dict = config["miscInfo"]["forcefield"]
+    forcefieldDict = drForcefield.get_forcefield(systemFF['protein'], systemFF['water'])
+    return forcefieldDict
 #####################################################################################
-def write_tleap_input(outDir: DirectoryPath, pdbFile: FilePath, outName: str, ForcefieldDict: dict,
+def write_tleap_input(outDir: DirectoryPath, pdbFile: FilePath, outName: str, forcefieldDict: dict,
                       disulphideAtomPairs: List[Tuple[int, int]], ligandFileDict: Optional,
                       nonCannonicalAminoAcidData: Optional) -> Tuple[FilePath, str]:
     """
@@ -916,12 +918,12 @@ def write_tleap_input(outDir: DirectoryPath, pdbFile: FilePath, outName: str, Fo
     tleapInput: str = p.join(outDir, "TLEAP.in")
     with open(tleapInput, "w") as f:
         # Load Amber force fields 
-        f.write(f"source {ForcefieldDict['protein']}\n")
+        f.write(f"source {forcefieldDict['protein']}\n")
         f.write("source leaprc.gaff2\n")
         f.write("source leaprc.GLYCAM_06j-1\n")
         # Load Amber force fields for ions
-        f.write(f"loadamberparams {ForcefieldDict['ion1']}\n")
-        f.write(f"loadamberparams {ForcefieldDict['ion2']}\n")
+        f.write(f"loadamberparams {forcefieldDict['ion1']}\n")
+        f.write(f"loadamberparams {forcefieldDict['ion2']}\n")
 
         write_extra_residue_params(f, ligandFileDict, nonCannonicalAminoAcidData)
 
@@ -933,14 +935,14 @@ def write_tleap_input(outDir: DirectoryPath, pdbFile: FilePath, outName: str, Fo
             f.write(f"bond mol.{disulphideAtomPair[0]}.SG mol.{disulphideAtomPair[1]}.SG\n")
 
         # Save the Gas protein structure and parameter files
-        GasPdb: str = f"{outName}_Gas.pdb"
-        f.write(f"savepdb mol {GasPdb}\n")
+        gasPdb: str = f"{outName}_Gas.pdb"
+        f.write(f"savepdb mol {gasPdb}\n")
         prmTop: FilePath = p.join(outDir, f"{outName}.prmtop")
-        inputCoords: FilePath = p.join(outDir, f"{outName}.inpcrd")
-        f.write(f"saveamberparm mol {prmTop} {inputCoords}\n")
+        inputCoordFile: FilePath = p.join(outDir, f"{outName}.inpcrd")
+        f.write(f"saveamberparm mol {prmTop} {inputCoordFile}\n")
         f.write("quit\n")
 
-    return tleapInput, GasPdb
+    return tleapInput, gasPdb
 #####################################################################################
 def write_extra_residue_params(f, ligandFileDict: Optional, nonCannonicalAminoAcidData: Optional) -> None:
     """
@@ -979,11 +981,11 @@ def run_tleap(outDir: DirectoryPath, outName: str, tleapInput: FilePath) -> File
         FilePath: The Amber parameter (prmtop) file
     """
     tleapOutput: FilePath = p.join(outDir, "TLEAP.out")
-    amberParams: FilePath = p.join(outDir, f"{outName}.prmtop")
+    amberParamFile: FilePath = p.join(outDir, f"{outName}.prmtop")
     tleapCommand: str = f"tleap -f {tleapInput} > {tleapOutput}"
     leapLog: FilePath = p.join(outDir, "leap.log")
-    run_with_log(tleapCommand, "System Parameterisation with TLEAP", amberParams, leapLog)
-    return amberParams
+    run_with_log(tleapCommand, "System Parameterisation with TLEAP", amberParamFile, leapLog)
+    return amberParamFile
 #####################################################################################
 def log_ion_counts(outName: str, pdbFile: FilePath) -> None:
     """
@@ -1014,7 +1016,7 @@ def fix_dihedral_periodicity(outName: str) -> None:
     amber = pmd.load_file(f"{outName}.prmtop")
     
     # Counter for tracking changes
-    changed_count = 0
+    changedCount = 0
     
     # Iterate through all dihedrals (torsions) in the system
     for dihedral in amber.dihedrals:
@@ -1022,16 +1024,16 @@ def fix_dihedral_periodicity(outName: str) -> None:
         if dihedral.type.per <= 0:
             # Fix: Use absolute value for negative flags, 
             # or set 0 to 1 (with a 0 force constant if needed)
-            old_val = dihedral.type.per
-            dihedral.type.per = abs(old_val) if old_val != 0 else 1
-            changed_count += 1
+            oldVal = dihedral.type.per
+            dihedral.type.per = abs(oldVal) if oldVal != 0 else 1
+            changedCount += 1
             
     # Save the corrected file
     amber.save(f"{outName}.prmtop", overwrite=True)
-    if changed_count >= 1:
-        print(f"--> Detected non-positive dihedral periodicity, fixing periodicity for openMM simulation.\n-->Fixed {changed_count} torsions. Saved to {outName}.prmtop")
+    if changedCount >= 1:
+        print(f"--> Detected non-positive dihedral periodicity, fixing periodicity for openMM simulation.\n-->Fixed {changedCount} torsions. Saved to {outName}.prmtop")
     
-    drMethodsWriter.add_parameter_to_prep_log(outName, "alteredDihedrals", changed_count)
+    drMethodsWriter.add_parameter_to_prep_log(outName, "alteredDihedrals", changedCount)
 #####################################################################################
 
 def make_amber_renumbered_pdb(inPdb, outPdb):
@@ -1039,17 +1041,17 @@ def make_amber_renumbered_pdb(inPdb, outPdb):
 
     outDf = inDf.copy()
     uniqueResidues = []
-    seen_residues = set()
+    seenResidues = set()
     for index, row in inDf.iterrows():
-        res_tuple = (row["CHAIN_ID"], row["RES_ID"])
-        if res_tuple not in seen_residues:
-            uniqueResidues.append(res_tuple)
-            seen_residues.add(res_tuple)
+        resTuple = (row["CHAIN_ID"], row["RES_ID"])
+        if resTuple not in seenResidues:
+            uniqueResidues.append(resTuple)
+            seenResidues.add(resTuple)
 
-    new_res_id_counter = 0
-    for chain_id, original_res_id in uniqueResidues:
-        new_res_id_counter += 1
-        outDf.loc[(inDf["CHAIN_ID"] == chain_id) & (inDf["RES_ID"] == original_res_id), "RES_ID"] = new_res_id_counter
+    newResIdCounter = 0
+    for chainId, originalResId in uniqueResidues:
+        newResIdCounter += 1
+        outDf.loc[(inDf["CHAIN_ID"] == chainId) & (inDf["RES_ID"] == originalResId), "RES_ID"] = newResIdCounter
     
 
     pdbUtils.df2pdb(outDf, outPdb)
@@ -1111,7 +1113,7 @@ def run_with_log(
     ## there is no shell, so a "> file" redirect is done here by writing the captured stdout to the file
     redirectFile: Optional[str] = None
     if isinstance(command, str):
-        command = command.split()
+        command = shlex.split(command)
         if ">" in command:
             redirectIndex = command.index(">")
             if redirectIndex + 1 >= len(command):

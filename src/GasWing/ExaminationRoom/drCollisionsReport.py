@@ -33,7 +33,6 @@ def interactive_ccs_over_time(df, logTimeUnit, stride):
     # named by original (pre-stride) frame number, i.e. row index * stride --
     # not the raw row index -- since only every `stride`-th frame gets saved.
     df["Frame File"] = df["Frame ID"].apply(lambda i: f"frame_{int(i) * (stride or 1)}.bin")
-    # Calculate SASA / Convex Hull ratio
 
 
     # Row-position identifier, used by the report's JS to look up each
@@ -65,7 +64,6 @@ def interactive_ccs_over_time(df, logTimeUnit, stride):
     mode="lines+markers",
     line=dict(color="#33e6ff", width=1.5),
     marker=dict(size=6, color="#33e6ff"),
-    customdata=df["Frame Token"].to_numpy(),
     )
 
     fig.update_layout(
@@ -93,22 +91,22 @@ def create_kmeans_plot(df, kmeans, logTimeUnit, stride):
     df["Cluster"] = (kmeans.labels_.astype(int) + 1).astype(str)
 
     # Cluster labels are 0..k-1, matching the row order of kmeans.cluster_centers_
-    clusterOrder = sorted(df["Cluster"].unique(), key=int)
+    orderedClusters = sorted(df["Cluster"].unique(), key=int)
     palette = px.colors.qualitative.G10
-    colorMap = {cluster: palette[i % len(palette)] for i, cluster in enumerate(clusterOrder)}
+    colorMap = {cluster: palette[i % len(palette)] for i, cluster in enumerate(orderedClusters)}
 
     fig = px.scatter(
         df,
         x="CCS (Å²)",
-        y="Radius of Gyration (Å²)",
+        y="Radius of Gyration (Å)",
         color="Cluster",
-        category_orders={"Cluster": clusterOrder},
+        category_orders={"Cluster": orderedClusters},
         color_discrete_map=colorMap,
         title="KMeans Clustering",
         custom_data=["Frame Token"],
         labels={
             "CCS (Å²)": "CCS (Å²)",
-            "Radius of Gyration (Å²)": "Radius of Gyration (Å²)",
+            "Radius of Gyration (Å)": "Radius of Gyration (Å)",
             "Cluster": "Cluster",
         },
         hover_data={
@@ -125,7 +123,7 @@ def create_kmeans_plot(df, kmeans, logTimeUnit, stride):
     fig.update_traces(marker=dict(size=7))
 
     # Plot each cluster centroid in the same color as its cluster's points.
-    # Assumes kmeans was fit on ["CCS (Å²)", "Convex Hull Area (Å²)"], in
+    # Assumes kmeans was fit on ["CCS (Å²)", "Radius of Gyration (Å)"], in
     # that order, so cluster_centers_ columns line up with the x/y axes above.
     centers = kmeans.cluster_centers_
     for clusterIdx, (centerX, centerY) in enumerate(centers):
@@ -236,6 +234,9 @@ def create_ccs_report_html(
         drLogger.log_info(f"CCS report CSV missing: {rawCsv}. Skipping HTML report generation.", True)
         return None
     ccsDf = pd.read_csv(rawCsv)
+    ## reports written before the radius of gyration unit was corrected have it labelled in Å²
+    ccsDf.columns = ccsDf.columns.str.strip()
+    ccsDf = ccsDf.rename(columns={"Radius of Gyration (Å²)": "Radius of Gyration (Å)"})
     plotDir = p.join(ccsDir, "00_plotly_plots")
     ## <outDir>/00_ccs_analysis/<protein>/<step>  ->  <outDir>/00_report_assets
     assetsDir = p.join(p.dirname(p.dirname(p.dirname(p.abspath(ccsDir)))), drReportAssets.REPORT_ASSETS_DIRNAME)
@@ -243,9 +244,12 @@ def create_ccs_report_html(
     ccsPlotPath = p.join(plotDir, "ccs_over_time_plot.html")
     drReportAssets.write_plotly_figure(interactive_ccs_over_time(ccsDf, logTimeUnit, stride),
                                        ccsPlotPath, assetsDir, hoverBridge=True)
-    kmeansPlotPath = p.join(plotDir, "kmeans_plot.html")
-    drReportAssets.write_plotly_figure(create_kmeans_plot(ccsDf, kmeansData, logTimeUnit, stride),
-                                       kmeansPlotPath, assetsDir, hoverBridge=True)
+    ## kmeansData is None when there were too few frames to cluster
+    kmeansPlotPath = None
+    if kmeansData is not None:
+        kmeansPlotPath = p.join(plotDir, "kmeans_plot.html")
+        drReportAssets.write_plotly_figure(create_kmeans_plot(ccsDf, kmeansData, logTimeUnit, stride),
+                                           kmeansPlotPath, assetsDir, hoverBridge=True)
     kdePlotPath = p.join(plotDir, "kde_plot.html")
     drReportAssets.write_plotly_figure(create_kde_plot(ccsDf, logTimeUnit),
                                        kdePlotPath, assetsDir)
@@ -305,19 +309,19 @@ def create_ccs_report_html(
             "nFrames": len(ccsDf),
             "rawCsv": _rel_href(rawCsv, ccsDir),
             "ccsPlot": _rel_href(ccsPlotPath, ccsDir),
-            "kmeansPlot": _rel_href(kmeansPlotPath, ccsDir),
+            "kmeansPlot": _rel_href(kmeansPlotPath, ccsDir) if kmeansPlotPath else None,
             "kdePlot": _rel_href(kdePlotPath, ccsDir),
             "pixelMaps": pixelMaps,
         }
     }
 
-    rendered_html = template.render(context)
-    report_path = p.join(ccsDir, "ccs_report.html")
-    with open(report_path, "w", encoding="utf-8") as report_file:
-        report_file.write(rendered_html)
+    renderedHtml = template.render(context)
+    reportPath = p.join(ccsDir, "ccs_report.html")
+    with open(reportPath, "w", encoding="utf-8") as reportFile:
+        reportFile.write(renderedHtml)
 
-    drLogger.log_info(f"Created CCS report HTML: {report_path}", True)
-    return report_path
+    drLogger.log_info(f"Created CCS report HTML: {reportPath}", True)
+    return reportPath
 
 
 def _rel_href(path: str, fromDir: str) -> str:

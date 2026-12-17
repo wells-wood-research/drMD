@@ -57,11 +57,11 @@ def make_per_protein_config(
     ## load pdb file into DataFrame
     pdbDf: pd.DataFrame = pdbUtils.pdb2df(pdbFile)
     ## generate information on the protein portion of the pdb file
-    proteinInfo: dict = make_proteinInfo(pdbDf, protName)
+    proteinInfo: dict = make_protein_info(pdbDf, protName)
     ## generate information on the ligand in the pdb file
     inputDir: DirectoryPath = p.dirname(pdbFile)
 
-    ligandInfo: dict = make_ligandInfo(pdbDf, inputDir, yamlDir, batchConfig)
+    ligandInfo: dict = make_ligand_info(pdbDf, inputDir, yamlDir, batchConfig)
     # construct pathInfo
     pathInfo: dict = {
         "inputDir": inputDir,
@@ -105,7 +105,7 @@ def detect_protons(pdbDf: pd.DataFrame) -> bool:
 
 
 ######################################################################################
-def make_proteinInfo(
+def make_protein_info(
     pdbDf: pd.DataFrame,
     protName: str,
 ) -> Dict:
@@ -153,7 +153,7 @@ def extract_charge_from_mol2(mol2File: FilePath) -> int:
     netCharge = int(round(sum(partialCharges),0))
     return netCharge
 ######################################################################################
-def make_ligandInfo(
+def make_ligand_info(
     pdbDf: pd.DataFrame,
     pdbDir: str,
     yamlDir: str,

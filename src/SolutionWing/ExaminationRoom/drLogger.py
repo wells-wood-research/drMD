@@ -82,29 +82,30 @@ def close_logging():
     Close and remove all handlers from all loggers.
     """
     # Get the root logger
-    root_logger = logging.getLogger()
+    rootLogger = logging.getLogger()
     
     # Remove and close all handlers associated with the root logger
-    for handler in root_logger.handlers[:]:
-        root_logger.removeHandler(handler)
+    for handler in rootLogger.handlers[:]:
+        rootLogger.removeHandler(handler)
         handler.close()
     
     # Also remove and close handlers from all other loggers
-    for logger_name in logging.root.manager.loggerDict:
-        logger = logging.getLogger(logger_name)
+    for loggerName in logging.root.manager.loggerDict:
+        logger = logging.getLogger(loggerName)
         for handler in logger.handlers[:]:
             logger.removeHandler(handler)
             handler.close()
 
 #################################################################################################
-def read_simulation_progress(progressReporterCsv: FilePath) -> Tuple[str, str]:
+def read_simulation_progress(progressReporterCsv: FilePath) -> Tuple[str, str, str]:
     try:
         progressDf: pd.DataFrame = pd.read_csv(progressReporterCsv)
         progressPercent: str = str(progressDf['#"Progress (%)"'].iloc[-1])
         timeRemaining: str = str(progressDf["Time Remaining"].iloc[-1])
         averageSpeed: str = str(round(progressDf["Speed (ns/day)"].mean()))
         return progressPercent, timeRemaining, averageSpeed
-    except (FileNotFoundError, pd.errors.EmptyDataError):
+    ## the csv may be missing, empty or half-written while the simulation is running
+    except (FileNotFoundError, pd.errors.EmptyDataError, pd.errors.ParserError, KeyError, IndexError, ValueError):
         return "N/A", "N/A", "N/A"
     
 #################################################################################################
@@ -154,8 +155,6 @@ def monitor_progress_decorator(checkInterval: int = 3):
             try:
                 saveFile = func(*args, **kwargs)
                 return saveFile
-            except Exception as e:
-                raise e
             finally:
                 monitoring.set()
                 monitorThread.join()
@@ -163,15 +162,3 @@ def monitor_progress_decorator(checkInterval: int = 3):
         return wrapper
     return decorator
 #################################################################################################
-if __name__ == '__main__':
-    logFile = 'exampleLogFile.log'
-    setup_logging(logFile)
-
-    # Log messages using the custom log_info function
-    log_info('This is the first message written to file only.')
-    time.sleep(1)  
-    log_info('This is the second message written to file and terminal.', printToTerminal=True)
-    time.sleep(1) 
-    log_info('This is the third message written to file and terminal.', printToTerminal=True)
-    time.sleep(1)  
-    log_info('This is the final message written to file and terminal.\n', printToTerminal=True)  # Add a newline at the end to finalize

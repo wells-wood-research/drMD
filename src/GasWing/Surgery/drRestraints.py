@@ -58,17 +58,17 @@ def restraints_handler(
         drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "restraintInfo", restraintInfo)
         kNumber: int = 0
         for restraint in restraintInfo:
-            selection: List = restraint["selection"]
+            selections: List = restraint["selection"]
             parameters: Dict = restraint["parameters"]
 
             if restraint["restraintType"] == "position":
-                system: openmm.System = create_position_restraint(system, inpcrd, selection, parameters, kNumber, pdbFile)
+                system: openmm.System = create_position_restraint(system, inpcrd, selections, parameters, kNumber, pdbFile)
             elif restraint["restraintType"] == "distance":
-                system: openmm.System = create_distance_restraint(system, selection, parameters, kNumber, pdbFile)
+                system: openmm.System = create_distance_restraint(system, selections, parameters, kNumber, pdbFile)
             elif restraint["restraintType"] == "angle":
-                system: openmm.System = create_angle_restraint(system, selection, parameters, kNumber, pdbFile)
+                system: openmm.System = create_angle_restraint(system, selections, parameters, kNumber, pdbFile)
             elif restraint["restraintType"] == "torsion":
-                system: openmm.System = create_torsion_restraint(system, selection, parameters, kNumber, pdbFile)
+                system: openmm.System = create_torsion_restraint(system, selections, parameters, kNumber, pdbFile)
             kNumber += 1
 
     else:
@@ -106,7 +106,7 @@ def inspect_restraints(system):
 def create_position_restraint(
     system: openmm.System,
     inpcrd: app.AmberInpcrdFile,
-    selection: str,
+    selections: str,
     parameters: Dict,
     kNumber: int,
     pdbFile: FilePath) -> openmm.System:
@@ -116,7 +116,7 @@ def create_position_restraint(
     Parameters:
         system (openmm.System): The system to add the position restraint to.
         inpcrd (Inpcrd): The Inpcrd object containing the positions of the atoms.
-        selection (str): The selection string specifying the atoms to be restrained.
+        selections (str): The selection string specifying the atoms to be restrained.
         kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
 
@@ -134,7 +134,7 @@ def create_position_restraint(
     positionRestraint.addPerParticleParameter("z0")
 
     ## use selection to get atom indexes, add them to the restraint object
-    restraintAtomIndexes: List[int] = drSelector.get_atom_indexes(selection, pdbFile)
+    restraintAtomIndexes: List[int] = drSelector.get_atom_indexes(selections, pdbFile)
     for restraintAtomIndex in restraintAtomIndexes:
         positionRestraint.addParticle(restraintAtomIndex,
                                        inpcrd.getPositions()[restraintAtomIndex])
@@ -144,14 +144,14 @@ def create_position_restraint(
     return system
 
 ###########################################################################################
-def create_distance_restraint(system: openmm.System, selection: list, parameters: Dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
+def create_distance_restraint(system: openmm.System, selections: list, parameters: Dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
     """
     Creates a distance restraint between two atoms for a given system.
 
     Parameters:
         system (openmm.System): The system to add the position restraint to.
         inpcrd (Inpcrd): The Inpcrd object containing the positions of the atoms.
-        selection (list): The selection string specifying the atoms to be restrained.
+        selections (list): The selection string specifying the atoms to be restrained.
         kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
 
@@ -166,29 +166,29 @@ def create_distance_restraint(system: openmm.System, selection: list, parameters
     distanceRestraint.addPerBondParameter("r0")
 
     # Get the indices of the two atoms to be restrained
-    restraintAtomIndexes: List[int] = drSelector.get_atom_indexes(selection, pdbFile)
+    restraintAtomIndexes: List[int] = drSelector.get_atom_indexes(selections, pdbFile)
     if len(restraintAtomIndexes) != 2:
         raise ConfigError("Expected exactly two atom indices for a distance restraint.")
 
     # Get target distance from the parameters dictionary, and convert from angstroms to nanometers
     kForceConstant: float = parameters["k"]
-    targetDistance_nm: float = parameters["r0"] * unit.angstroms 
+    targetDistanceNm: float = parameters["r0"] * unit.angstroms 
 
     # Add the atom pair and the calculated target distance in nanometers to the bond restraint
-    distanceRestraint.addBond(restraintAtomIndexes[0], restraintAtomIndexes[1], [kForceConstant, targetDistance_nm])
+    distanceRestraint.addBond(restraintAtomIndexes[0], restraintAtomIndexes[1], [kForceConstant, targetDistanceNm])
 
     ## add force to system
     system.addForce(distanceRestraint)
 
     return system
 ###########################################################################################
-def create_angle_restraint(system: openmm.System, selection: list, parameters: Dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
+def create_angle_restraint(system: openmm.System, selections: list, parameters: Dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
     """
     Creates an angle restraint between three atoms for a given system.
 
     Parameters:
         system (openmm.System): The system to add the angle restraint to.
-        selection (str): The selection string specifying the atoms to be restrained.
+        selections (str): The selection string specifying the atoms to be restrained.
         parameters (dict): The parameters dictionary containing the force constant and target angle.
         kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
@@ -208,30 +208,30 @@ def create_angle_restraint(system: openmm.System, selection: list, parameters: D
     system.addForce(angleRestraint)
 
     # Get the indices of the three atoms to be restrained
-    restraintAngleAtoms: list = drSelector.get_atom_indexes(selection, pdbFile)
+    restraintAngleAtoms: list = drSelector.get_atom_indexes(selections, pdbFile)
     if len(restraintAngleAtoms) != 3:
         raise ConfigError("Expected exactly three atom indices for an angle restraint.")
 
     # Get target angle from the parameters dictionary and convert from degrees to radians
     kForceConstant: float = parameters["k"] * unit.kilojoules_per_mole / unit.radians**2
-    targetAngle_degrees: float = parameters["theta0"] * unit.degrees
+    targetAngleDegrees: float = parameters["theta0"] * unit.degrees
 
 
     # Add the atom triplet and the calculated target angle in radians to the angle restraint
     angleRestraint.addAngle(restraintAngleAtoms[0],
                              restraintAngleAtoms[1],
                                restraintAngleAtoms[2],
-                                 [kForceConstant, targetAngle_degrees])
+                                 [kForceConstant, targetAngleDegrees])
 
     return system
 ###########################################################################################
-def create_torsion_restraint(system: openmm.System, selection: list, parameters: dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
+def create_torsion_restraint(system: openmm.System, selections: list, parameters: dict, kNumber: int, pdbFile: FilePath) -> openmm.System:
     """
     Creates a torsion restraint between four atoms for a given system.
 
     Parameters:
         system (openmm.System): The system to add the torsion restraint to.
-        selection (str): The selection string specifying the atoms to be restrained.
+        selections (str): The selection string specifying the atoms to be restrained.
         parameters (dict): The parameters dictionary containing the force constant and target torsion angle.
         kNumber (int): The number used to identify the force constant parameter.
         pdbFile (str): The path to the PDB file.
@@ -250,18 +250,18 @@ def create_torsion_restraint(system: openmm.System, selection: list, parameters:
     system.addForce(torsionRestraint)
     
     ## Get indices of the four atoms to be restrained
-    restraintTorsionAtoms: list = drSelector.get_atom_indexes(selection, pdbFile)
+    restraintTorsionAtoms: list = drSelector.get_atom_indexes(selections, pdbFile)
     if len(restraintTorsionAtoms) != 4:
         raise ConfigError("Expected exactly four atom indices for a torsion restraint.")
     
     ## Get target torsion angle from parameters (in radians)
     kForceConstant: float = parameters.get("k", 1000) * unit.kilojoules_per_mole / unit.radians**2  # Default k value if not specified
-    targetTorsion_degrees: float = parameters["phi0"] * unit.degrees
+    targetTorsionDegrees: float = parameters["phi0"] * unit.degrees
     
     ## Add the atom quartet and settings to the torsion restraint
     torsionRestraint.addTorsion(restraintTorsionAtoms[0], restraintTorsionAtoms[1],
                                 restraintTorsionAtoms[2], restraintTorsionAtoms[3],
-                                [kForceConstant, targetTorsion_degrees])
+                                [kForceConstant, targetTorsionDegrees])
     
     return system
 

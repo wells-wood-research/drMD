@@ -47,16 +47,16 @@ def validate_config(config: dict) -> FilePath:
     ## check each major section in config file
     ## throw errors with a nice splash screen if something goes wrong
     configDisorders = {}
-    config, configDisorders["miscInfo"], miscInfoOk = check_miscInfo(config, configDefaults)
+    config, configDisorders["miscInfo"], miscInfoOk = check_misc_info(config, configDefaults)
 
-    config, configDisorders["pathInfo"], pathInfoOk = check_pathInfo(config, configDefaults)
-    config, configDisorders["hardwareInfo"], hardwareInfoOk  = check_hardwareInfo(config, configDefaults)
+    config, configDisorders["pathInfo"], pathInfoOk = check_path_info(config, configDefaults)
+    config, configDisorders["hardwareInfo"], hardwareInfoOk  = check_hardware_info(config, configDefaults)
 
-    config, configDisorders["simulationInfo"], simulationInfoOk = check_simulationInfo(config)
+    config, configDisorders["simulationInfo"], simulationInfoOk = check_simulation_info(config)
 
-    configDisorders["aftercareInfo"], aftercareInfoOk  = check_aftercareInfo(config)
+    configDisorders["aftercareInfo"], aftercareInfoOk  = check_aftercare_info(config)
   
-    configDisorders["ligandInfo"], ligandInfoOk  = check_ligandInfo(config)
+    configDisorders["ligandInfo"], ligandInfoOk  = check_ligand_info(config)
                 
 
     allInfoOk = miscInfoOk * pathInfoOk * hardwareInfoOk * simulationInfoOk * aftercareInfoOk * ligandInfoOk
@@ -114,7 +114,7 @@ def init_config_defaults(topDir: DirectoryPath) -> dict:
 
 
 #####################################################################################
-def check_pathInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool]:
+def check_path_info(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool]:
     """
     Checks for pathInfo entry in config
     Checks paths in pathInfo to see if they are real
@@ -164,7 +164,7 @@ def check_pathInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool
 
 
 #####################################################################################
-def check_hardwareInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool]:
+def check_hardware_info(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool]:
     """
     Checks hardwareInfo in config
     Makes sure that CPU allocations are properly formatted
@@ -243,7 +243,7 @@ def check_hardwareInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, 
 
 
 #####################################################################################
-def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
+def check_misc_info(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
     """
     Checks miscInfo in config, entry by entry
     Uses defaults for missing entries (in place) and reports any problems
@@ -267,18 +267,18 @@ def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
         return config, miscInfoDisorders, True
 
     ## validate each entry in turn
-    for checkMiscInfoEntries in (check_miscInfo_forcefield,
-                                  check_miscInfo_charge,
-                                  check_miscInfo_firstAidMaxRetries,
-                                  check_miscInfo_switches,
-                                  check_miscInfo_trajectorySelections):
+    for checkMiscInfoEntries in (check_misc_info_forcefield,
+                                  check_misc_info_charge,
+                                  check_misc_info_first_aid_max_retries,
+                                  check_misc_info_switches,
+                                  check_misc_info_trajectory_selections):
         if not checkMiscInfoEntries(config, configDefaults, miscInfoDisorders):
             miscInfoOk = False
 
     return config, miscInfoDisorders, miscInfoOk
 
 
-def check_miscInfo_forcefield(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+def check_misc_info_forcefield(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
     """
     Validates miscInfo forcefield, filling in and normalising the protein and water forcefield names.
     Records the result in miscInfoDisorders and returns False if it is invalid
@@ -286,13 +286,13 @@ def check_miscInfo_forcefield(config: dict, configDefaults: dict, miscInfoDisord
     miscInfoOk = True
     miscInfo = config["miscInfo"]
     ## validate Force Field
-    Forcefield = miscInfo.get("forcefield", None)
-    if Forcefield is None:
+    forcefield = miscInfo.get("forcefield", None)
+    if forcefield is None:
         ## use a default value
         config["miscInfo"]["forcefield"] = configDefaults["miscInfo"]["forcefield"]
         miscInfoDisorders["forcefield"] = "No forcefield specified, using default of a19SB"
     else:
-        if not isinstance(Forcefield, dict):
+        if not isinstance(forcefield, dict):
             miscInfoDisorders["forcefield"] = "Forcefield is not formatted correctly in the config file"
             miscInfoOk = False
         else:
@@ -301,22 +301,22 @@ def check_miscInfo_forcefield(config: dict, configDefaults: dict, miscInfoDisord
                                    "water": ["Tip3p", "Tip4p", "OPC"]}
             forcefieldDisorders = []
             for ffKey, acceptedNames in acceptedForcefields.items():
-                ffName = Forcefield.get(ffKey, None)
+                ffName = forcefield.get(ffKey, None)
                 if ffName is None:
-                    Forcefield[ffKey] = configDefaults["miscInfo"]["forcefield"][ffKey]
-                    forcefieldDisorders.append(f"No {ffKey} forcefield specified, using default of {Forcefield[ffKey]}")
+                    forcefield[ffKey] = configDefaults["miscInfo"]["forcefield"][ffKey]
+                    forcefieldDisorders.append(f"No {ffKey} forcefield specified, using default of {forcefield[ffKey]}")
                     continue
                 canonicalNames = {name.lower(): name for name in acceptedNames}
                 if not isinstance(ffName, str) or ffName.lower() not in canonicalNames:
                     forcefieldDisorders.append(f"{ffKey} forcefield must be one of {acceptedNames}")
                     miscInfoOk = False
                 else:
-                    Forcefield[ffKey] = canonicalNames[ffName.lower()]
+                    forcefield[ffKey] = canonicalNames[ffName.lower()]
             miscInfoDisorders["forcefield"] = "; ".join(forcefieldDisorders) if forcefieldDisorders else None
     return miscInfoOk
 
 
-def check_miscInfo_charge(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+def check_misc_info_charge(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
     """
     Validates miscInfo charge (None keeps the native charge) and chargeMethod (simple or dynamic).
     Records the result in miscInfoDisorders and returns False if it is invalid
@@ -351,7 +351,7 @@ def check_miscInfo_charge(config: dict, configDefaults: dict, miscInfoDisorders:
     return miscInfoOk
 
 
-def check_miscInfo_firstAidMaxRetries(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+def check_misc_info_first_aid_max_retries(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
     """
     Validates miscInfo firstAidMaxRetries (an int >= 0), using the default if missing.
     Records the result in miscInfoDisorders and returns False if it is invalid
@@ -377,7 +377,7 @@ def check_miscInfo_firstAidMaxRetries(config: dict, configDefaults: dict, miscIn
     return miscInfoOk
 
 
-def check_miscInfo_switches(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+def check_misc_info_switches(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
     """
     Validates the miscInfo skipPdbTriage and writeMyMethodsSection switches (bools).
     Records the result in miscInfoDisorders and returns False if it is invalid
@@ -412,7 +412,7 @@ def check_miscInfo_switches(config: dict, configDefaults: dict, miscInfoDisorder
     return miscInfoOk
 
 
-def check_miscInfo_trajectorySelections(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+def check_misc_info_trajectory_selections(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
     """
     Validates miscInfo trajectorySelections, checking each selection with check_selection.
     Records the result in miscInfoDisorders and returns False if it is invalid
@@ -444,7 +444,7 @@ def check_miscInfo_trajectorySelections(config: dict, configDefaults: dict, misc
 
 
 #####################################################################################
-def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
+def check_simulation_info(config: dict) -> Tuple[dict, bool]:
     """
     Checks for simulationInfo in config
     Depending on the type of simulation, checks your parameters
@@ -493,7 +493,7 @@ def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
 
         restraintsInfo = simulation.get("restraintInfo", None)
         if restraintsInfo:
-            disorders, restraintInfoOk = check_restraintInfo(restraintsInfo, disorders)
+            disorders, restraintInfoOk = check_restraint_info(restraintsInfo, disorders)
             allStepsOk *= restraintInfoOk
         simulationInfoDisorders[stepName] = disorders
 
@@ -523,18 +523,18 @@ def check_em_options(simulation: dict,disorders: dict) -> Tuple[dict, bool]:
 
 
 #################################################################################################
-def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, bool]:
+def check_restraint_info(restraintInfo: dict, disorders: dict) -> Tuple[dict, bool]:
 
     restraintInfofOk = True
     if not isinstance(restraintInfo, list):
-        disorders["restraintInfo"] = "restraintInfo must be a dictionary"
+        disorders["restraintInfo"] = "restraintInfo must be a list"
         return disorders, False
     if len(restraintInfo) == 0:
         disorders["restraintInfo"] = "restraintInfo must have at least one entry"
         return disorders, False
     
     ## check each entry in restraintInfo
-
+    disorders["restraintInfo"] = {}
     for restraintIndex, info in enumerate(restraintInfo):
         if not isinstance(info, dict):
             disorders["restraintInfo"][f"restraint_{restraintIndex}"] = "each entry in restraintInfo must be a dictionary (see README for syntax!)"
@@ -549,7 +549,7 @@ def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, boo
                 if not isinstance(restraintType, str):
                     disorders["restraintInfo"][f"restraint_{restraintIndex}"] = "each entry in restraintInfo['restraintType'] must be a string"
                     restraintInfofOk = False
-                if not restraintType in ["position", "distance", "angle", "torsion"]:
+                elif not restraintType in ["position", "distance", "angle", "torsion"]:
                     disorders["restraintInfo"][f"restraint_{restraintIndex}"] = "each entry in restraintInfo['restraintType'] must be one of 'position', 'distance', 'angle', 'torsion'"
                     restraintInfofOk = False
             ## check selection for restraint to act upon
@@ -571,20 +571,19 @@ def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, boo
             if restraintParamers is None:
                 disorders["restraintInfo"][f"restraint_{restraintIndex}"] = "each entry in restraintInfo must have a 'parameters' key"
                 restraintInfofOk = False
-            else:
+            elif isinstance(restraintType, str):
                 restraintParamProblems = check_restraint_parameters(restraintType, restraintParamers)
                 if len(restraintParamProblems) > 0:
                     disorders["restraintInfo"][f"restraint_{restraintIndex}"] = restraintParamProblems
                     restraintInfofOk = False
-                else:
-                    disorders["restraintInfo"] = {}
+                elif f"restraint_{restraintIndex}" not in disorders["restraintInfo"]:
                     disorders["restraintInfo"][f"restraint_{restraintIndex}"] = None
 
     return disorders, restraintInfofOk
 
 
 #####################################################################################
-def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
+def check_aftercare_info(config: dict) -> Tuple[dict,bool]:
     """
     Checks for aftercareInfo in config
     """
@@ -597,13 +596,13 @@ def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
     
     endPointInfo = aftercareInfo.get("endPointInfo", None)
     if endPointInfo is not None:
-        endPointInfoDisorders, endPointInfoOk = check_endPointInfo(endPointInfo)
+        endPointInfoDisorders, endPointInfoOk = check_end_point_info(endPointInfo)
         aftercareInfoOk *= endPointInfoOk 
         aftercareInfoDisorders["endPointInfo"] = endPointInfoDisorders
 
     clusterInfo = aftercareInfo.get("clusterInfo", None)
     if clusterInfo is not None:
-        aftercareInfoDisorders["clusterInfo"], clusterInfoOk = check_clusterInfo(clusterInfo)
+        aftercareInfoDisorders["clusterInfo"], clusterInfoOk = check_cluster_info(clusterInfo)
         aftercareInfoOk *= clusterInfoOk 
 
 
@@ -611,6 +610,7 @@ def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
     if collateVitalsReports is not None:
         if not isinstance(collateVitalsReports, bool):
             aftercareInfoDisorders["collateVitalsReports"] = "collateVitalsReports must be a boolean"
+            aftercareInfoOk = False
 
     fullReport = aftercareInfo.get("fullReport", True)
     if fullReport is not None:
@@ -622,7 +622,7 @@ def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
 
 
 #####################################################################################
-def check_endPointInfo(endPointInfo: dict) -> Tuple[dict, bool]:
+def check_end_point_info(endPointInfo: dict) -> Tuple[dict, bool]:
     """
     Checks for endPointInfo in config
     """
@@ -630,7 +630,7 @@ def check_endPointInfo(endPointInfo: dict) -> Tuple[dict, bool]:
     endPointDisorders = {}
     ## check if endPointInfo is a dictionary
     if not isinstance(endPointInfo, dict):
-        return "endPointInfo must be a dictionary"
+        return "endPointInfo must be a dictionary", False
     ## check stepNames
     stepNames = endPointInfo.get("stepNames", None)
     if stepNames is None:
@@ -641,11 +641,11 @@ def check_endPointInfo(endPointInfo: dict) -> Tuple[dict, bool]:
             endPointDisorders["stepNames"] = "stepNames must be a list"
             endPointInfoOk = False
         ## ensure that stepNames is a list of strings
-        if not all(isinstance(stepName, str) for stepName in stepNames):
+        elif not all(isinstance(stepName, str) for stepName in stepNames):
             endPointDisorders["stepNames"] = "stepNames must be a list of strings"
             endPointInfoOk = False
         ## ensure that stepNames is not empty
-        if  len(stepNames) == 0:
+        elif len(stepNames) == 0:
             endPointDisorders["stepNames"] = "stepNames must not be empty"
             endPointInfoOk = False
         else:
@@ -669,7 +669,7 @@ def check_endPointInfo(endPointInfo: dict) -> Tuple[dict, bool]:
         
     return endPointDisorders, endPointInfoOk
 #####################################################################################
-def check_clusterInfo(clusterInfo: dict) -> Tuple[dict,bool]:
+def check_cluster_info(clusterInfo: dict) -> Tuple[dict,bool]:
     """
     Checks for clusterInfo in config
     """
@@ -756,7 +756,7 @@ def check_clusterInfo(clusterInfo: dict) -> Tuple[dict,bool]:
 
 
 #########################################################################
-def check_ligandInfo(config: dict) -> Tuple[dict, bool]:
+def check_ligand_info(config: dict) -> Tuple[dict, bool]:
     """
     Checks optional ligandInfo entry in config
 
@@ -790,17 +790,16 @@ def check_ligandInfo(config: dict) -> Tuple[dict, bool]:
         ## check ligandName
         ligandName = ligand.get("ligandName", None)
         if ligandName is None:
-            ligandInfoDisorders[f"ligand_{ligandIndex}"]["ligandName"] = "each ligand entry must have a ligandName entry as a unique string"
-            ligandInfoOk = False
-            ## set a temporary ligand name for reporting disorders
+            ## report the disorders under a temporary ligand name
             ligandName = f"ligand_{ligandIndex}"
-        else:
-            ligandInfoDisorders[ligandName] = {}
-        if not isinstance(ligandName, str):
-            ligandInfoDisorders[ligandName]["ligandName"] = "each ligand entry must have a ligandName entry as a unique string"
+            ligandInfoDisorders[ligandName] = {"ligandName": "each ligand entry must have a ligandName entry as a unique string"}
+            ligandInfoOk = False
+        elif not isinstance(ligandName, str):
+            ligandName = f"ligand_{ligandIndex}"
+            ligandInfoDisorders[ligandName] = {"ligandName": "each ligand entry must have a ligandName entry as a unique string"}
             ligandInfoOk = False
         else:
-            ligandInfoDisorders[ligandName]["ligandName"] = None
+            ligandInfoDisorders[ligandName] = {"ligandName": None}
 
         ## check boolean flags
         for argName in ["protons", "frcmod", "mol2"]:
@@ -1207,7 +1206,7 @@ def check_time_input(timeInputValue: str, timeInputName: str, stepName: str) -> 
     except ValueError:
         return problemText
     
-    if not timeInputData[1] in ["fs","ps","ns","ms"]:
+    if not timeInputData[1] in ["fs","ps","ns","us","ms"]:
         return problemText
     
     return None
@@ -1246,15 +1245,15 @@ def check_shared_simulation_options(simulation: dict, disorders: dict) -> Tuple[
         disorders["simulationType"] = None
     ## check for either temperature or temperatureRange in simulation
     temperature = simulation.get("temperature", None)
-    tempRange = simulation.get("temperatureRange", None)
+    temperatures = simulation.get("temperatureRange", None)
     ## check for both temperature and tempRange (this is not allowed!)
     ## (use "is None" so that a temperature of 0 is not replaced by the default)
-    if temperature is not None and tempRange is not None:
+    if temperature is not None and temperatures is not None:
         disorders["temperature"] = "Cannot specify both temperature and temperatureRange in simulation"
         sharedOptionsOk = False
     ## check for neither temperature or tempRange
     ## Use a default value of 300 K
-    elif temperature is None and tempRange is None:
+    elif temperature is None and temperatures is None:
         simulation["temperature"] = 300
         disorders["temperature"] = "No temperature or temperatureRange specified in simulation, using 300 K as default"
     ## check temperature
@@ -1271,14 +1270,14 @@ def check_shared_simulation_options(simulation: dict, disorders: dict) -> Tuple[
     else:
         ## drSim uses temperature if the key exists, so drop an empty "temperature:" entry
         simulation.pop("temperature", None)
-        if not isinstance(tempRange, list):
+        if not isinstance(temperatures, list):
             disorders["tempRange"] = "TemperatureRange in simulation must be a list of ints"
             sharedOptionsOk = False
-        elif len(tempRange) == 0:
+        elif len(temperatures) == 0:
             disorders["tempRange"] = "TemperatureRange in simulation must be a list of at least one int"
             sharedOptionsOk = False
         else:
-            for temp in tempRange:
+            for temp in temperatures:
                 if not isinstance(temp, int) or isinstance(temp, bool):
                     disorders["tempRange"] = "TemperatureRange in simulation must be a list of ints"
                     sharedOptionsOk = False

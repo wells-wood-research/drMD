@@ -18,12 +18,12 @@ def create_combined_report(operationDir: Path, batchConfig: dict) -> Path:
     ## trajectory.pdb is the DCD topology, not an input structure
     pdbNames = [p.stem for p in Path(inputDir).glob("*.pdb") if p.name != "trajectory.pdb"]
     for pdbName in pdbNames:
-        simulation_dir = Path(operationDir) / pdbName / "00_combined_simulation"
-        print(simulation_dir)
+        simulationDir = Path(operationDir) / pdbName / "00_combined_simulation"
+        print(simulationDir)
 
 
         # Reuse the existing RMSD/RMSF analysis and report generator.
-        run_rmsd_report(str(simulation_dir))
+        run_rmsd_report(str(simulationDir))
 
 
     ## CCS is only calculated if it was asked for in aftercareInfo

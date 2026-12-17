@@ -2,8 +2,8 @@
 import os
 from os import path as p
 import pandas as pd
+import numpy as np
 from functools import wraps
-import sys
 from shutil import move
 import warnings
 from scipy.stats import linregress
@@ -110,7 +110,7 @@ def check_vitals(simDir: DirectoryPath,
     drRMSD(simDir)
     drMethodsWriter.add_analysis_step_to_log("vitals")
     drMethodsWriter.add_parameter_to_analysis_log("vitals", "stepName", "all")
-    drMethodsWriter.add_parameter_to_analysis_log("vitals", "convergedProperties", vitalsDf.columns.tolist())
+    drMethodsWriter.add_parameter_to_analysis_log("vitals", "convergedProperties", list(plottingData.keys()))
 
 ###############################################################################################
 ###############################################################################################
@@ -134,29 +134,29 @@ def create_vitals_html(simDir, vitalsDf, progressDf, smoothedDf, plottingData, c
     stepName: str = p.basename(simDir)
     systemName: str = p.basename(p.dirname(simDir))
 
-    metricOrder = list(plottingData.keys())
+    orderedMetrics = list(plottingData.keys())
     plotDir = p.join(simDir, "00_plotly_plots")
     os.makedirs(plotDir, exist_ok=True)
     assetsDir = drReportAssets.assets_dir_for_step(simDir)
     cssHref = drReportAssets.copy_report_css(simDir)
     metricPlots = []
-    for metric_name in metricOrder:
+    for metricName in orderedMetrics:
         metricFigure = build_vitals_metric_figure(
             vitalsDf=vitalsDf,
             smoothedDf=smoothedDf,
             plottingData=plottingData,
-            metricName=metric_name,
-            diagnosis=converganceDiagnosis.get(metric_name, "N/A"),
+            metricName=metricName,
+            diagnosis=converganceDiagnosis.get(metricName, "N/A"),
         )
-        safeMetricName = re.sub(r"[^A-Za-z0-9_.-]+", "_", metric_name).strip("_") or "metric"
+        safeMetricName = re.sub(r"[^A-Za-z0-9_.-]+", "_", metricName).strip("_") or "metric"
         plotPath = p.join(plotDir, f"vitals_{safeMetricName}_plot.html")
         drReportAssets.write_plotly_figure(metricFigure, plotPath, assetsDir)
 
         metricPlots.append({
-            "label": metric_name,
-            "diagnosis": converganceDiagnosis.get(metric_name, "N/A"),
+            "label": metricName,
+            "diagnosis": converganceDiagnosis.get(metricName, "N/A"),
             "plotPath": p.relpath(plotPath, simDir),
-            "color": VITALS_TRACE_COLORS.get(metric_name, "#39ff7a"),
+            "color": VITALS_TRACE_COLORS.get(metricName, "#39ff7a"),
         })
 
     timeDataDf = extract_time_data(vitalsDf, progressDf)
@@ -182,11 +182,11 @@ def create_vitals_html(simDir, vitalsDf, progressDf, smoothedDf, plottingData, c
             "timeSummaryRows": timeSummaryRows,
         }
     }
-    rendered_html = template.render(context)
+    renderedHtml = template.render(context)
     
     outHtml = p.join(simDir, "vitals_report.html")
     with open(outHtml, "w", encoding="utf-8") as reportFile:
-        reportFile.write(rendered_html)
+        reportFile.write(renderedHtml)
 
     drLogger.log_info(f"Created vitals report HTML: {outHtml}", True)
 
@@ -354,19 +354,16 @@ def check_convergance_chunks(chunkedDfs: list) -> Tuple[dict,dict]:
         ## loop through chunked dataframes
         for chunkIndex, chunkedDf in enumerate(chunkedDfs):
             ## calculate the line of best fit
-            slope, intercept, r_squared = calculate_line_of_best_fit(chunkedDf["Time (ps)"], chunkedDf[columnName])
+            slope, intercept, rSquared = calculate_line_of_best_fit(chunkedDf["Time (ps)"], chunkedDf[columnName])
             ## add results to the plotting data dictionary
             plottingData[columnName][chunkIndex] = {"dy/dx": slope,
                                                      "intercept": intercept,
-                                                       "r_squared": r_squared,
+                                                       "r_squared": rSquared,
                                                        "Time (ps)": chunkedDf["Time (ps)"]}
             ## get slope per nanosecond
             slopePerNs = slope * 1000
             ## check if the slope is within the tolerance
-            if abs(slopePerNs) > columnToleranceInfo[columnName]["gradientTol"]:
-                chunkConverged = False
-            else:
-                chunkConverged = True
+            chunkConverged = bool(np.isfinite(slopePerNs) and abs(slopePerNs) <= columnToleranceInfo[columnName]["gradientTol"])
             ## add result to the propertiesConvergedInfo dictionary
             propertiesConvergedInfo[columnName][chunkIndex] = chunkConverged
 
@@ -414,13 +411,13 @@ def calculate_line_of_best_fit(x, y):
     Returns:
         slope (float): The slope of the line of best fit
         intercept (float): The intercept of the line of best fit
-        r_squared (float): The r squared value
+        rSquared (float): The r squared value
     """
     ## calculate the line of best fit
-    slope, intercept, r_value, p_value, std_err = linregress(x, y)
+    slope, intercept, rValue, pValue, stdErr = linregress(x, y)
     ## calculate r squared
-    r_squared = r_value**2
-    return slope, intercept, r_squared
+    rSquared = rValue**2
+    return slope, intercept, rSquared
 
 
 ######################################################################
@@ -663,39 +660,3 @@ def calculate_rmsd_mda(trajectoryDcd: FilePath, trajectoryPdb: FilePath) -> pd.D
 #########################################################################################################
 
 ######################################################################
-if __name__ == "__main__":
-
-    ## get current working directory and import it
-    cwd = os.getcwd()
-    sys.path.append(cwd)
-
-
-    apoDir = "/home/esp/scriptDevelopment/drAnalysis/PETase_MD_for_drMD_paper/04_PET_proj_outputs/6eqe_PET-tetramer_1"
-    holoDirs = "/home/esp/scriptDevelopment/drAnalysis/PETase_MD_for_drMD_paper/04_PET_proj_outputs/6eqe_1"
-
-    apoRunDirs = sorted([p.join(apoDir, dir) for dir in os.listdir(apoDir) if not "energy" in dir and not "prep" in dir])
-
-    holoDirs = sorted([p.join(holoDirs, dir) for dir in os.listdir(holoDirs) if not "energy" in dir and not "prep" in dir])
-
-    allRunDirs = apoRunDirs + holoDirs
-
-    for simDir in allRunDirs:
-
-        ## find reporter csv files
-        tidyDir = p.join(simDir, "00_reporters_and_plots")
-        if p.isdir(tidyDir):
-            vitalsCsv = p.join(tidyDir, "vitals_report.csv")
-            progressCsv = p.join(tidyDir, "progress_report.csv")
-        else:
-            vitalsCsv = p.join(simDir,"vitals_report.csv")
-            progressCsv = p.join(simDir,"progress_report.csv")
-        ## find structure files
-        trajectoryDcd = p.join(simDir,"trajectory.dcd")
-        pdbFile = p.join(simDir,"trajectory.pdb")
-
-        vitals = {"vitals": vitalsCsv, "progress": progressCsv, "trajectory": trajectoryDcd, "pdb": pdbFile}
-
-        check_vitals(simDir,
-                    vitals)
-
-
