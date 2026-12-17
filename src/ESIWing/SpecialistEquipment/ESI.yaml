@@ -1,0 +1,20 @@
+
+simulationInfo:
+  - stepName: 00_energy_minimisation
+    simulationType: EM
+    temperature: 300
+    maxIterations: 1000
+  - stepName: 01_energy_minimisation
+    simulationType: EM
+    temperature: 380
+    maxIterations: 1000
+ ########################################################################
+  - stepName: ESI_NVT_production
+    simulationType: NVT
+    duration: 1 ns
+    timestep: 4 fs
+    heavyProtons: True
+    temperature: 380
+    logInterval: 10 ps
+    
+
