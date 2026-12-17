@@ -1,3 +1,7 @@
+## drMD conda environment: conda env create -f environment.yaml && conda activate drMD
+## AmberTools provides tleap, antechamber, parmchk2, cpptraj, pdb4amber, reduce, parmed and pytraj.
+## OpenMM from conda-forge includes the CUDA and OpenCL platforms; on a GPU cluster, load or install
+## a CUDA driver/toolkit that matches your GPUs.
 name: drMD
 channels:
   - conda-forge
@@ -6,7 +10,6 @@ dependencies:
   - ambertools=23
   - openmm
   - openbabel
-  - pango
   - pip
   - pip:
-    - -r requirements.txt
+      - -r requirements.txt

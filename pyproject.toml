@@ -7,12 +7,12 @@ name = "drMD"
 version = '1.0.2'
 description = "drMD: Molecular Dynamics for Protein Scientists"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
     {name = "Dr Eugene Shrimpton-Phoenix", email = "eshrimpt@ed.ac.uk"}
 ]
-urls = { "Homepage" = "https://github.com/ESPhoenix/drMD" }
+urls = { "Homepage" = "https://github.com/wells-wood-research/drMD" }
 
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -20,21 +20,34 @@ classifiers = [
 ]
 
 dependencies = [
-        'pyyaml',
-        'argparse',
-        'pandas',
-        'mdtraj',
-        'numpy',
-        'matplotlib',
-        'weasyprint',
-        'scipy',
-        'tqdm',
-        'pdbutils',
-        'scikit-learn',
-        'propka',
-        'jinja2',
-        'inflect',
-        'pdb2pqr',
-        'mdanalysis',
-        'gputil',
-    ]
+    "numpy<2",
+    "pandas<3",
+    "scipy",
+    "scikit-learn",
+    "matplotlib",
+    "plotly",
+    "pillow",
+    "pyyaml",
+    "jinja2",
+    "inflect",
+    "tqdm",
+    "gputil",
+    "argpass",
+    "pdbutils",
+    "openmm",
+    "mdtraj",
+    "mdanalysis",
+    "parmed",
+    "pytraj",
+    "propka",
+    "pdb2pqr",
+]
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml", "*.html", "*.css", "ShadowScreen", "shadowScreen*", "protein_hull", "protein_sasa"]

@@ -1,7 +1,6 @@
 include README.md
 include LICENSE
-include setup.py
-include drMD.py
-recursive-include drMD/Prescriptions
-recursive-include drMD/src/
-recursive-include drMD/ExampleInputs
+include requirements.txt
+include environment.yaml
+recursive-include src *.yaml *.html *.css ShadowScreen shadowScreen* protein_hull protein_sasa
+recursive-include ExampleInputs *

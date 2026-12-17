@@ -1,0 +1,45 @@
+hardwareInfo:
+  parallelCPU: 4
+  platform: CPU
+  subprocessCpus: 1
+miscInfo:
+  boxGeometry: cubic
+  boxSize: 10
+  firstAidMaxRetries: 10
+  pH: 7.4
+  skipPdbTriage: false
+  trajectorySelections:
+  - selection:
+      keyword: all
+  writeMyMethodsSection: true
+pathInfo:
+  inputDir: /home/c92990mv/drMD/ExampleInputs/Worked_Example_1_MD_Simulation_of_a_Protein
+  inputPdb: /home/c92990mv/drMD/ExampleInputs/Worked_Example_1_MD_Simulation_of_a_Protein/6eqe_1.pdb
+  outputDir: /home/c92990mv/drMD/ExampleInputs/Worked_Example_1_MD_Simulation_of_a_Protein/outputs/6eqe_1
+  outputName: 6eqe_1
+proteinInfo:
+  proteinName: 6eqe_1
+  protons: false
+simulationInfo:
+- maxIterations: -1
+  simulationType: EM
+  stepName: 01_energy_minimisation
+  temperature: 300
+- duration: 1000 ps
+  heavyProtons: true
+  logInterval: 5 fs
+  restraintInfo:
+  - parameters:
+      k: 1000
+    restraintType: position
+    selection:
+      keyword: protein
+  - parameters:
+      k: 1000
+    restraintType: position
+    selection:
+      keyword: ligand
+  simulationType: NVT
+  stepName: 02_NVT_pre-equilibriation
+  temperature: 300
+  timestep: 4 fs

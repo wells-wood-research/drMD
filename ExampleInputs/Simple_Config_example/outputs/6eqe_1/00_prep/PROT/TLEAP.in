@@ -1,0 +1,15 @@
+source leaprc.protein.ff19SB
+source leaprc.gaff2
+source leaprc.water.tip3p
+
+loadamberparams frcmod.ions1lm_126_tip3p
+loadamberparams frcmod.ions234lm_126_tip3p
+mol = loadpdb /home/c92990mv/drMD/ExampleInputs/Worked_Example_1_MD_Simulation_of_a_Protein/outputs/6eqe_1/00_prep/PROT/PROT_renumbered.pdb
+solvatebox mol TIP3PBOX 10
+addions mol Na+ 0
+addions mol Cl- 0
+bond mol.245.SG mol.261.SG
+bond mol.175.SG mol.211.SG
+savepdb mol 6eqe_1_solvated.pdb
+saveamberparm mol /home/c92990mv/drMD/ExampleInputs/Worked_Example_1_MD_Simulation_of_a_Protein/outputs/6eqe_1/00_prep/PROT/6eqe_1.prmtop /home/c92990mv/drMD/ExampleInputs/Worked_Example_1_MD_Simulation_of_a_Protein/outputs/6eqe_1/00_prep/PROT/6eqe_1.inpcrd
+quit

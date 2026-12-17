@@ -1,17 +1,24 @@
-pyyaml
-argpass
-pandas
-mdtraj
+# Python packages used by drMD (install with: pip install -r requirements.txt).
+# drMD also needs AmberTools, OpenMM and OpenBabel from conda-forge: environment.yaml installs
+# everything, including this file. AmberTools 23 is built against NumPy 1, hence numpy<2; drMD is tested with pandas 2.
 numpy<2
-matplotlib
-weasyprint
+pandas<3
 scipy
-tqdm
-pdbutils
 scikit-learn
-propka
+matplotlib
+plotly
+pillow
+pyyaml
 jinja2
 inflect
-pdb2pqr
-mdanalysis
+tqdm
 gputil
+argpass
+pdbutils
+openmm
+mdtraj
+mdanalysis
+parmed
+pytraj
+propka
+pdb2pqr

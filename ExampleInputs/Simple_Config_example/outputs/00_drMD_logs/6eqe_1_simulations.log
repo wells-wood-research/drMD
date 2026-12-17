@@ -1,0 +1,279 @@
+-->    Running 01_energy_minimisation Step for: 6eqe_1           
+-->    Force 0: HarmonicBondForce
+-->    Force 1: HarmonicAngleForce
+-->    Force 2: PeriodicTorsionForce
+-->    Force 3: CMAPTorsionForce
+-->    Force 4: NonbondedForce
+-->    Force 5: CMMotionRemover
+-->    Running 02_NVT_pre-equilibriation for 6eqe_1
+-->    Force 0: HarmonicBondForce
+-->    Force 1: HarmonicAngleForce
+-->    Force 2: PeriodicTorsionForce
+-->    Force 3: CMAPTorsionForce
+-->    Force 4: NonbondedForce
+-->    Force 5: CMMotionRemover
+-->    Force 6: CustomExternalForce
+-->    Force 7: CustomExternalForce
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m1.0%[0m | Time Remaining: [38;5;203m--[0m | Average Speed: [38;5;220m0 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m2.0%[0m | Time Remaining: [38;5;203m8:54[0m | Average Speed: [38;5;220m8 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m3.0%[0m | Time Remaining: [38;5;203m8:53[0m | Average Speed: [38;5;220m10 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m4.0%[0m | Time Remaining: [38;5;203m8:52[0m | Average Speed: [38;5;220m12 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m5.0%[0m | Time Remaining: [38;5;203m8:48[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m6.0%[0m | Time Remaining: [38;5;203m8:47[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m7.0%[0m | Time Remaining: [38;5;203m8:43[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m8.0%[0m | Time Remaining: [38;5;203m8:39[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m9.0%[0m | Time Remaining: [38;5;203m8:35[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m10.0%[0m | Time Remaining: [38;5;203m8:29[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m11.0%[0m | Time Remaining: [38;5;203m8:25[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m12.0%[0m | Time Remaining: [38;5;203m8:20[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m13.0%[0m | Time Remaining: [38;5;203m8:15[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m14.0%[0m | Time Remaining: [38;5;203m8:10[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m15.0%[0m | Time Remaining: [38;5;203m8:06[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m16.0%[0m | Time Remaining: [38;5;203m8:00[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m17.0%[0m | Time Remaining: [38;5;203m7:55[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m18.0%[0m | Time Remaining: [38;5;203m7:50[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m19.0%[0m | Time Remaining: [38;5;203m7:44[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m20.0%[0m | Time Remaining: [38;5;203m7:39[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m21.0%[0m | Time Remaining: [38;5;203m7:33[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m22.0%[0m | Time Remaining: [38;5;203m7:29[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m23.0%[0m | Time Remaining: [38;5;203m7:24[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m24.0%[0m | Time Remaining: [38;5;203m7:18[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m25.0%[0m | Time Remaining: [38;5;203m7:13[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m26.0%[0m | Time Remaining: [38;5;203m7:07[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m27.0%[0m | Time Remaining: [38;5;203m7:02[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m28.0%[0m | Time Remaining: [38;5;203m6:57[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m29.0%[0m | Time Remaining: [38;5;203m6:51[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m30.0%[0m | Time Remaining: [38;5;203m6:46[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m31.0%[0m | Time Remaining: [38;5;203m6:41[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m32.0%[0m | Time Remaining: [38;5;203m6:35[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m33.0%[0m | Time Remaining: [38;5;203m6:29[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m34.0%[0m | Time Remaining: [38;5;203m6:24[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m35.0%[0m | Time Remaining: [38;5;203m6:19[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m36.0%[0m | Time Remaining: [38;5;203m6:14[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m37.0%[0m | Time Remaining: [38;5;203m6:08[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m38.0%[0m | Time Remaining: [38;5;203m6:02[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m39.0%[0m | Time Remaining: [38;5;203m5:57[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m40.0%[0m | Time Remaining: [38;5;203m5:51[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m41.0%[0m | Time Remaining: [38;5;203m5:45[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m42.0%[0m | Time Remaining: [38;5;203m5:40[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m43.0%[0m | Time Remaining: [38;5;203m5:34[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m44.0%[0m | Time Remaining: [38;5;203m5:28[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m45.0%[0m | Time Remaining: [38;5;203m5:22[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m46.0%[0m | Time Remaining: [38;5;203m5:17[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m47.0%[0m | Time Remaining: [38;5;203m5:11[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m48.0%[0m | Time Remaining: [38;5;203m5:05[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m49.0%[0m | Time Remaining: [38;5;203m5:00[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m50.0%[0m | Time Remaining: [38;5;203m4:54[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m51.0%[0m | Time Remaining: [38;5;203m4:48[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m52.0%[0m | Time Remaining: [38;5;203m4:42[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m53.0%[0m | Time Remaining: [38;5;203m4:37[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m54.0%[0m | Time Remaining: [38;5;203m4:31[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m55.0%[0m | Time Remaining: [38;5;203m4:25[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m56.0%[0m | Time Remaining: [38;5;203m4:20[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m57.0%[0m | Time Remaining: [38;5;203m4:15[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m58.0%[0m | Time Remaining: [38;5;203m4:09[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m59.0%[0m | Time Remaining: [38;5;203m4:03[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m60.0%[0m | Time Remaining: [38;5;203m3:57[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m61.0%[0m | Time Remaining: [38;5;203m3:51[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m62.0%[0m | Time Remaining: [38;5;203m3:45[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m63.0%[0m | Time Remaining: [38;5;203m3:39[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m64.0%[0m | Time Remaining: [38;5;203m3:33[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m65.0%[0m | Time Remaining: [38;5;203m3:27[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m66.0%[0m | Time Remaining: [38;5;203m3:21[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m67.0%[0m | Time Remaining: [38;5;203m3:15[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m68.0%[0m | Time Remaining: [38;5;203m3:09[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m69.0%[0m | Time Remaining: [38;5;203m3:03[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m70.0%[0m | Time Remaining: [38;5;203m2:57[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m71.0%[0m | Time Remaining: [38;5;203m2:51[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m72.0%[0m | Time Remaining: [38;5;203m2:45[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m73.0%[0m | Time Remaining: [38;5;203m2:39[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m74.0%[0m | Time Remaining: [38;5;203m2:33[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m75.0%[0m | Time Remaining: [38;5;203m2:27[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m76.0%[0m | Time Remaining: [38;5;203m2:21[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m77.0%[0m | Time Remaining: [38;5;203m2:16[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m78.0%[0m | Time Remaining: [38;5;203m2:10[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m79.0%[0m | Time Remaining: [38;5;203m2:04[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m80.0%[0m | Time Remaining: [38;5;203m1:58[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m81.0%[0m | Time Remaining: [38;5;203m1:52[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m82.0%[0m | Time Remaining: [38;5;203m1:46[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m83.0%[0m | Time Remaining: [38;5;203m1:40[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m84.0%[0m | Time Remaining: [38;5;203m1:34[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m85.0%[0m | Time Remaining: [38;5;203m1:28[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m86.0%[0m | Time Remaining: [38;5;203m1:22[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m87.0%[0m | Time Remaining: [38;5;203m1:16[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m88.0%[0m | Time Remaining: [38;5;203m1:10[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m89.0%[0m | Time Remaining: [38;5;203m1:04[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m90.0%[0m | Time Remaining: [38;5;203m0:59[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m91.0%[0m | Time Remaining: [38;5;203m0:53[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m92.0%[0m | Time Remaining: [38;5;203m0:47[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m93.0%[0m | Time Remaining: [38;5;203m0:41[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m94.0%[0m | Time Remaining: [38;5;203m0:35[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m95.0%[0m | Time Remaining: [38;5;203m0:29[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m96.0%[0m | Time Remaining: [38;5;203m0:23[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m97.0%[0m | Time Remaining: [38;5;203m0:17[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m98.0%[0m | Time Remaining: [38;5;203m0:11[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m99.0%[0m | Time Remaining: [38;5;203m0:05[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Running [38;5;37m02_NVT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m100.0%[0m | Time Remaining: [38;5;203m0:00[0m | Average Speed: [38;5;220m15 ns/day [0m
+-->    Checking vitals...
+The attribute(s) types have already been read from the topology file. The guesser will only guess empty values for this attribute, if any exists. To overwrite it by completely guessed values, you can pass the attribute to the force_guess parameter instead of the to_guess one
+There is no empty types values. Guesser did not guess any new values for types attribute
+attribute masses has been guessed successfully.
+RMS calculation for 1060 atoms.
+Choosing frames to analyze
+Starting preparation
+Finishing up
+-->    Running 03_NPT_pre-equilibriation for 6eqe_1
+-->    Force 0: HarmonicBondForce
+-->    Force 1: HarmonicAngleForce
+-->    Force 2: PeriodicTorsionForce
+-->    Force 3: CMAPTorsionForce
+-->    Force 4: NonbondedForce
+-->    Force 5: CMMotionRemover
+-->    Force 6: CustomExternalForce
+-->    Force 7: CustomExternalForce
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m1.0%[0m | Time Remaining: [38;5;203m--[0m | Average Speed: [38;5;220m0 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m2.0%[0m | Time Remaining: [38;5;203m9:46[0m | Average Speed: [38;5;220m7 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m3.0%[0m | Time Remaining: [38;5;203m9:33[0m | Average Speed: [38;5;220m10 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m4.0%[0m | Time Remaining: [38;5;203m9:29[0m | Average Speed: [38;5;220m11 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m5.0%[0m | Time Remaining: [38;5;203m9:39[0m | Average Speed: [38;5;220m12 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m6.0%[0m | Time Remaining: [38;5;203m9:33[0m | Average Speed: [38;5;220m12 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m7.0%[0m | Time Remaining: [38;5;203m9:25[0m | Average Speed: [38;5;220m12 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m8.0%[0m | Time Remaining: [38;5;203m9:14[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m9.0%[0m | Time Remaining: [38;5;203m9:07[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m10.0%[0m | Time Remaining: [38;5;203m9:05[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m11.0%[0m | Time Remaining: [38;5;203m8:58[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m12.0%[0m | Time Remaining: [38;5;203m8:50[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m13.0%[0m | Time Remaining: [38;5;203m8:43[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m14.0%[0m | Time Remaining: [38;5;203m8:36[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m15.0%[0m | Time Remaining: [38;5;203m8:30[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m16.0%[0m | Time Remaining: [38;5;203m8:28[0m | Average Speed: [38;5;220m13 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m17.0%[0m | Time Remaining: [38;5;203m8:21[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m18.0%[0m | Time Remaining: [38;5;203m8:14[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m19.0%[0m | Time Remaining: [38;5;203m8:08[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m20.0%[0m | Time Remaining: [38;5;203m8:02[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m21.0%[0m | Time Remaining: [38;5;203m7:58[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m22.0%[0m | Time Remaining: [38;5;203m7:51[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m23.0%[0m | Time Remaining: [38;5;203m7:44[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m24.0%[0m | Time Remaining: [38;5;203m7:38[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m25.0%[0m | Time Remaining: [38;5;203m7:32[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m26.0%[0m | Time Remaining: [38;5;203m7:25[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m27.0%[0m | Time Remaining: [38;5;203m7:21[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m28.0%[0m | Time Remaining: [38;5;203m7:14[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m29.0%[0m | Time Remaining: [38;5;203m7:08[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m30.0%[0m | Time Remaining: [38;5;203m7:02[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m31.0%[0m | Time Remaining: [38;5;203m6:56[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m32.0%[0m | Time Remaining: [38;5;203m6:52[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m33.0%[0m | Time Remaining: [38;5;203m6:46[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m34.0%[0m | Time Remaining: [38;5;203m6:40[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m35.0%[0m | Time Remaining: [38;5;203m6:35[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m36.0%[0m | Time Remaining: [38;5;203m6:29[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m37.0%[0m | Time Remaining: [38;5;203m6:26[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m38.0%[0m | Time Remaining: [38;5;203m6:21[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m39.0%[0m | Time Remaining: [38;5;203m6:15[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m40.0%[0m | Time Remaining: [38;5;203m6:09[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m41.0%[0m | Time Remaining: [38;5;203m6:03[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m42.0%[0m | Time Remaining: [38;5;203m5:57[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m43.0%[0m | Time Remaining: [38;5;203m5:51[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m44.0%[0m | Time Remaining: [38;5;203m5:45[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m45.0%[0m | Time Remaining: [38;5;203m5:38[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m46.0%[0m | Time Remaining: [38;5;203m5:32[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m47.0%[0m | Time Remaining: [38;5;203m5:27[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m48.0%[0m | Time Remaining: [38;5;203m5:21[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m49.0%[0m | Time Remaining: [38;5;203m5:15[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m50.0%[0m | Time Remaining: [38;5;203m5:09[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m51.0%[0m | Time Remaining: [38;5;203m5:03[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m52.0%[0m | Time Remaining: [38;5;203m4:57[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m53.0%[0m | Time Remaining: [38;5;203m4:51[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m54.0%[0m | Time Remaining: [38;5;203m4:46[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m55.0%[0m | Time Remaining: [38;5;203m4:40[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m56.0%[0m | Time Remaining: [38;5;203m4:35[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m57.0%[0m | Time Remaining: [38;5;203m4:30[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m58.0%[0m | Time Remaining: [38;5;203m4:23[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m59.0%[0m | Time Remaining: [38;5;203m4:17[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m60.0%[0m | Time Remaining: [38;5;203m4:11[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m61.0%[0m | Time Remaining: [38;5;203m4:05[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m62.0%[0m | Time Remaining: [38;5;203m3:59[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m63.0%[0m | Time Remaining: [38;5;203m3:53[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m64.0%[0m | Time Remaining: [38;5;203m3:47[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m65.0%[0m | Time Remaining: [38;5;203m3:40[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m66.0%[0m | Time Remaining: [38;5;203m3:34[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m67.0%[0m | Time Remaining: [38;5;203m3:28[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m68.0%[0m | Time Remaining: [38;5;203m3:21[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m69.0%[0m | Time Remaining: [38;5;203m3:15[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m70.0%[0m | Time Remaining: [38;5;203m3:08[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m71.0%[0m | Time Remaining: [38;5;203m3:02[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m72.0%[0m | Time Remaining: [38;5;203m2:56[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m73.0%[0m | Time Remaining: [38;5;203m2:49[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m74.0%[0m | Time Remaining: [38;5;203m2:43[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m75.0%[0m | Time Remaining: [38;5;203m2:37[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m76.0%[0m | Time Remaining: [38;5;203m2:30[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m77.0%[0m | Time Remaining: [38;5;203m2:24[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m78.0%[0m | Time Remaining: [38;5;203m2:18[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m79.0%[0m | Time Remaining: [38;5;203m2:11[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m80.0%[0m | Time Remaining: [38;5;203m2:05[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m81.0%[0m | Time Remaining: [38;5;203m1:59[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m82.0%[0m | Time Remaining: [38;5;203m1:52[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m83.0%[0m | Time Remaining: [38;5;203m1:46[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m84.0%[0m | Time Remaining: [38;5;203m1:40[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m85.0%[0m | Time Remaining: [38;5;203m1:34[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m86.0%[0m | Time Remaining: [38;5;203m1:27[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m87.0%[0m | Time Remaining: [38;5;203m1:21[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m88.0%[0m | Time Remaining: [38;5;203m1:15[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m89.0%[0m | Time Remaining: [38;5;203m1:08[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m90.0%[0m | Time Remaining: [38;5;203m1:02[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m91.0%[0m | Time Remaining: [38;5;203m0:56[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m92.0%[0m | Time Remaining: [38;5;203m0:50[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m93.0%[0m | Time Remaining: [38;5;203m0:43[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m94.0%[0m | Time Remaining: [38;5;203m0:37[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m95.0%[0m | Time Remaining: [38;5;203m0:31[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m96.0%[0m | Time Remaining: [38;5;203m0:25[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m97.0%[0m | Time Remaining: [38;5;203m0:18[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m98.0%[0m | Time Remaining: [38;5;203m0:12[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Running [38;5;37m03_NPT_pre-equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m99.0%[0m | Time Remaining: [38;5;203m0:06[0m | Average Speed: [38;5;220m14 ns/day [0m
+-->    Checking vitals...
+The attribute(s) types have already been read from the topology file. The guesser will only guess empty values for this attribute, if any exists. To overwrite it by completely guessed values, you can pass the attribute to the force_guess parameter instead of the to_guess one
+There is no empty types values. Guesser did not guess any new values for types attribute
+attribute masses has been guessed successfully.
+RMS calculation for 1060 atoms.
+Choosing frames to analyze
+Starting preparation
+Finishing up
+-->    Running 04_NpT_slowTimeStep for 6eqe_1
+-->    Force 0: HarmonicBondForce
+-->    Force 1: HarmonicAngleForce
+-->    Force 2: PeriodicTorsionForce
+-->    Force 3: CMAPTorsionForce
+-->    Force 4: NonbondedForce
+-->    Force 5: CMMotionRemover
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m10.0%[0m | Time Remaining: [38;5;203m--[0m | Average Speed: [38;5;220m0 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m20.0%[0m | Time Remaining: [38;5;203m5:55[0m | Average Speed: [38;5;220m1 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m30.0%[0m | Time Remaining: [38;5;203m5:09[0m | Average Speed: [38;5;220m1 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m40.0%[0m | Time Remaining: [38;5;203m4:24[0m | Average Speed: [38;5;220m1 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m50.0%[0m | Time Remaining: [38;5;203m3:41[0m | Average Speed: [38;5;220m2 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m60.0%[0m | Time Remaining: [38;5;203m2:56[0m | Average Speed: [38;5;220m2 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m70.0%[0m | Time Remaining: [38;5;203m2:12[0m | Average Speed: [38;5;220m2 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m80.0%[0m | Time Remaining: [38;5;203m1:28[0m | Average Speed: [38;5;220m2 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m90.0%[0m | Time Remaining: [38;5;203m0:44[0m | Average Speed: [38;5;220m2 ns/day [0m
+-->    Running [38;5;37m04_NpT_slowTimeStep[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m100.0%[0m | Time Remaining: [38;5;203m0:00[0m | Average Speed: [38;5;220m2 ns/day [0m
+-->    Checking vitals...
+The attribute(s) types have already been read from the topology file. The guesser will only guess empty values for this attribute, if any exists. To overwrite it by completely guessed values, you can pass the attribute to the force_guess parameter instead of the to_guess one
+There is no empty types values. Guesser did not guess any new values for types attribute
+attribute masses has been guessed successfully.
+RMS calculation for 1060 atoms.
+Choosing frames to analyze
+Starting preparation
+Finishing up
+-->    Running 05_Equilibriation for 6eqe_1
+-->    Force 0: HarmonicBondForce
+-->    Force 1: HarmonicAngleForce
+-->    Force 2: PeriodicTorsionForce
+-->    Force 3: CMAPTorsionForce
+-->    Force 4: NonbondedForce
+-->    Force 5: CMMotionRemover
+-->    Running [38;5;37m05_Equilibriation[0m Step for: [38;5;37m6eqe_1[0m | Progress: [38;5;135m10.0%[0m | Time Remaining: [38;5;203m--[0m | Average Speed: [38;5;220m0 ns/day [0m
+-->    Skipping 01_energy_minimisation for run: 6eqe_1
+-->    Skipping 02_NVT_pre-equilibriation for run: 6eqe_1
+-->    Skipping 01_energy_minimisation for run: 6eqe_1
+-->    Skipping 02_NVT_pre-equilibriation for run: 6eqe_1
+-->    Skipping 01_energy_minimisation for run: 6eqe_1
+-->    Skipping 02_NVT_pre-equilibriation for run: 6eqe_1

@@ -5,21 +5,22 @@ Automated workflow for running molecular dynamics simulations with Amber and Ope
 1. **Installation**
    - [GitHub Installation](#github-installation)
    - [Pip Installation](#pip-installation)
-2. **Running drMD**: [Running **drMD** from the command line](#run-from-cmd-line) | [Running **drMD** as a Python Module](#run-from-python) | [Running **drReferral** from the command line](#run-from-drReferral)
+2. **Running drMD**: [Running **drMD** from the command line](#run-from-cmd-line) | [Running **drMD** as a Python Module](#run-from-python)
 3. **Config Syntax**
    - **Path Info**: [inputDir](#inputdir) | [outputDir](#outputdir)
    - **Hardware Info**: [platform](#platform) |[parallelCPU](#parallelcpu) | [subprocessCpus](#subprocesscpus)
-   - **Misc Info**: [forcefield](#forcefield) | [protein](#protein) | [water](#water) | [pH](#pH) | [firstAidMaxRetries](#firstaidmaxretries) | [boxGeometry](#boxgeometry) | [boxSize](#boxsize) | [writeMyMethodsSection](#writemymethodssection) | [skipPdbTriage](#skippdbtriage) | [trajectorySelections](#trajectoryselections)
+   - **Misc Info**: [forcefield](#forcefield) | [pH](#pH) | [charge](#systemcharge) | [chargeMethod](#chargemethod) | [firstAidMaxRetries](#firstaidmaxretries) | [boxGeometry](#boxgeometry) | [boxSize](#boxsize) | [writeMyMethodsSection](#writemymethodssection) | [skipPdbTriage](#skippdbtriage) | [trajectorySelections](#trajectoryselections)
    - **Ligand Info**: [ligandName](#ligandname) | [protons](#protons) | [charge](#charge) | [frcmod](#frcmod) | [mol2](#mol2)
-   - **Operation Info**: [Operation](#Operation) | [OperationName](#OperationName) | [Cutoff](#Cutoff) | [maxInterations(ESI)](#maxIterationsESI) | [Type](#Type) |
-   - **Simulation Info**: [stepName](#stepname) | [simulationType](#simulationtype) | [temperature](#temperature) | [temperatureRange](#temperaturerange) | [maxIterations](#maxiterations) | [duration](#duration) | [timestep](#timestep) | [logInterval](#loginterval)
-   - **Aftercare Info**: 
+   - **Simulation Info**: [stepName](#stepname) | [simulationType](#simulationtype) | [temperature](#temperature) | [temperatureRange](#temperaturerange) | [maxIterations](#maxiterations) | [duration](#duration) | [timestep](#timestep) | [heavyProtons](#heavyProtons) | [logInterval](#loginterval)
+   - **Aftercare Info**: [collateVitalsReports](#collatevitalsreports) | [removeStepDirs](#removestepdirs) | [removeAllSimulationDirs](#removeallsimulationdirs)
      - **End Point Info**: [stepNames](#stepnamesendpoint) | [removeAtoms](#removeatomsendpoint)
      - **Cluster Info**: [stepNames](#stepnamescluster) | [removeAtoms](#removeatomscluster) | [nClusters](#nclusters) | [clusterBy](#clusterby)
+     - **CCS Reporter Info**: [ccsReporterInfo](#ccsreporterinfo)
 4. **drMD Selection Syntax**: [keyword](#keyword) | [customSelection](#customselection)
 5. **Adding Restraints in drMD**: [restraintInfo](#restraintinfo) | [restraintType](#restrainttype) | [parameters](#parameters)
-6. **Running Metadynamics with drMD**: [metaDynamicsInfo](#metadynamicsinfo) | [height](#height) | [biasFactor](#biasfactor) | [frequency](#frequency) | [biases](#biases)
-7. **Worked Examples**
+6. **Running Metadynamics with drMD**: [metaDynamicsInfo](#metadynamicsinfo) | [height](#height) | [biasFactor](#biasfactor) | [frequency](#frequency) | [biases](#biases) | [COORDINATION options](#coordinationbias) | [CCS options](#ccsbias)
+7. **Chaining simulations with Operations**: [Operations](#operations) | [OperationName](#operationname) | [type](#operationtype) | [mode](#esimode) | [cutoff](#esicutoff) | [maxESIIter](#maxesiiter)
+8. **Worked Examples**
     - [Example 1: MD Simulation of a Protein](#worked-example-1)
     - [Example 2: Restrained MD of Protein-Ligand Complex](#worked-example-2)
     - [Example 3: Energy Minimisation of Structures](#worked-example-3)
@@ -70,12 +71,7 @@ conda install -c conda-forge openmm
 ```bash
 conda install -c conda-forge openbabel
 ```
-6. Install Pango with conda (optional, but can solve compatibility issues associated with *weasyprint*)
-```bash
-conda install -c conda-forge pango
-```
-
-7. Install other python libraries with pip
+6. Install other python libraries with pip
 ```bash
 pip install -r requirements.txt
 ```
@@ -115,7 +111,6 @@ Now that you have successfully set up the dependencies for **drMD**, you are nea
 <a id="run-from-cmd-line"></a>
 ## :brain: Running **drMD** from the command line
 
-We have added seperate directories of drMD for gas and solution phase simulation ("GasWing" and "SolutionWing")
 If you have used the GitHub installation method, you can run **drMD** using the following command:
 
 ```bash
@@ -136,19 +131,6 @@ drMD.main(myBatchConfig)
 This config file contains all of the user inputs **drMD** needs to run a series of bimolecular simulations.
 The following section will detail the correct formatting of this config.yaml file
 
-<a id="run-from-drReferral"></a>
-## :brain: Running **drMD** from drReferral
-
-New to the drMD MS Suite we have added a wrapper for drMD called drReferral.
-drReferral allows users to set up various simulations in soultion and gas phase that will run one after the other.
-Additionally we have added the ability for users to run shrinking droplet simulations to model ESI desolvation.
-For drReferral we have altered the structure of the config files to allow for multiple simulations, while still being backwards compable with the old config files.
-
-If you have used the GitHub installation method, you can run **drReferral** using the following command:
-
-```bash
-python /path/to/drReferral.py --config config.yaml
-```
 <a id="configSyntax"></a>
 # :medical_symbol: Config syntax :medical_symbol:
 The config.yaml file is in the [YAML format](https://yaml.org/spec/1.2.2/)
@@ -197,7 +179,7 @@ The **hardwareInfo** entry in the config file is a dictionary containing three p
 
 <a id="platform"></a>
 ### :anatomical_heart:  platform
-*(str)* This is the platform that will be used to run simulations in OpenMM. Accepted arguments for **platform** are *"CUDA"*, *"OpenCL"*, and *"CPU"*
+*(str)* This is the platform that will be used to run simulations in OpenMM. Accepted arguments for **platform** are *"CUDA"*, *"OpenCL"*, and *"CPU"* (not case-sensitive)
 
 **Default Value**: `CPU`
 
@@ -238,26 +220,43 @@ This section allows you to set some general options for your simulations:
 
 <a id="forcefield"></a>
 ### :anatomical_heart:  forcefield
- *(list or dict)* This allows users to specify which force fields drMD will use
+*(dict)* This sets the AMBER forcefields used for your protein and water. It is a dictionary with two entries:
+  - **protein** *(str)*: The protein forcefield. Accepted arguments are *"a19SB"*, *"a99SB"*, *"a99SB-ILDN"* and *"a99SB-disp"*
+  - **water** *(str)*: The water model. Accepted arguments are *"Tip3p"*, *"Tip4p"* (TIP4P-Ew) and *"OPC"*. Ion parameters matched to the water model are loaded automatically (Li/Merz 12-6 sets; OPC uses the OPC-specific set)
 
-  <a id="protein"></a>
-    *(str)* This allows users to specify which protein force fields drMD will use. 
-    so far only a19SB, a99SB-disp and a99SB-ILDN are implemented but users can add more in drForcefield
+  Names are not case-sensitive. The water model is used for the solvation box and for the initial ESI droplet.
 
-  **Default Value**: `a19SB`
+**Default Value**: `{protein: a19SB, water: Tip3p}`
 
-  <a id="water"></a>
-    *(str)* This allows users to specify which water and complementry ion force fields drMD will use. 
-    so far only Tip3p, Tip4p and OPC are implemented but users can add more in drForcefield
-    
-  **Default Value**: `Tip3p`
-
+  > :medical_symbol:
+  > As a rough guide: a19SB for solution-phase simulations, a99SB-disp for intrinsically disordered proteins, and a99SB-ILDN for globular proteins in the gas phase.
+  > With a99SB-disp, Tip4p selects the matching tip4pd-a99SBdisp (TIP4P-D) water model.
 
 <a id="ph"></a>
 ### :anatomical_heart:  pH
  *(int or float)* This is the pH of your simulation, this will affect the protonation states of your protein and any ligands present in your simulation
 
 **Default Value**: `7`
+
+<a id="systemcharge"></a>
+### :anatomical_heart:  charge
+*(int)* *Gas-phase and ESI simulations only.* In gas-phase simulations this is the target net charge of your system (protein plus any ligands): **drMD** subtracts the charges given in [ligandInfo](#ligandinfo) and then changes the protonation states of the protein to reach the remaining charge, using the method set by [chargeMethod](#chargemethod).
+
+In ESI simulations this is the charge of the **protein alone**. The protein is protonated to exactly this charge (ligand charges are not subtracted). It is not the droplet's charge: that is set separately from the Rayleigh limit of the droplet (see [mode](#esimode)).
+
+**Default Value**: `None` (the protein's native charge at the chosen pH is kept)
+
+  > :medical_symbol:
+  > `0` is treated as a real target (a neutral system), not as "no charge set".
+
+  > :medical_symbol:
+  > ESI operations (see [Operations](#operations)) need `charge` to be set. Sodium and chloride ions are added so that the protein, ligand and ion charges together equal the droplet's Rayleigh limit.
+
+<a id="chargemethod"></a>
+### :anatomical_heart:  chargeMethod
+*(str)* *Gas-phase and ESI simulations only.* This is the method used to reach the target [charge](#systemcharge). Accepted arguments are *"simple"* and *"dynamic"* (case-insensitive).
+
+**Default Value**: `simple`
 
 <a id="firstaidmaxretries"></a>
 ### :anatomical_heart:  firstAidMaxRetries
@@ -280,6 +279,9 @@ This section allows you to set some general options for your simulations:
 *(int)* This determines the size of the solvation box that will be used in your simulations. A water box around your protein will be created such that the box is at least `boxSize` angstroms from your protein.
 
 **Default Value**: 10
+
+  > :medical_symbol:
+  > For a standard (single) config file, **drMD** uses `boxGeometry` and `boxSize` to pick the simulation type: if **neither** is set in `miscInfo`, the system is simulated **in vacuum (gas phase)**; if either is set, it is solvated and run in solution.
 
 <a id="writemymethodsection"></a>
 ### :anatomical_heart:  writeMyMethodsSection
@@ -306,9 +308,9 @@ This section allows you to set some general options for your simulations:
 Example miscInfo:
 ```yaml
 miscInfo:
-  forcefield: 
-    protein: a99SB-ILDN 
-    water: Tip4p
+  forcefield:
+    protein: a19SB
+    water: Tip3p
   pH: 7.4
   firstAidMaxRetries: 10
   boxGeometry: cubic
@@ -321,7 +323,7 @@ miscInfo:
   - selection:
       keyword: ligand
 ```
-Simulations will be run with a pH of 7.4 in a cubic solvation box with a padding of 10 Angstroms. The maximum number of first-aid retries will be 10. A methods section will automatically be generated. The pdbTriage protocol will not be skipped. Only the protein and ligand will be written to your trajectory files (this will save a lot of disk space by excluding water and ions)
+Simulations will be run with the a19SB protein forcefield and Tip3p water, at a pH of 7.4 in a cubic solvation box with a padding of 10 Angstroms. The maximum number of first-aid retries will be 10. A methods section will automatically be generated. The pdbTriage protocol will not be skipped. Only the protein and ligand will be written to your trajectory files (this will save a lot of disk space by excluding water and ions)
 
 <a id="ligandinfo"></a>
 ## :brain: ligandInfo
@@ -381,76 +383,6 @@ ligandInfo:
 This `ligandInfo` tells **drMD** to expect two ligands: FMN and TPA. FMN has a formal charge of -1 and TPA has a formal charge of -2. Both ligands already have protons, so **drMD** will not add any. For both ligands the frcmod and mol2 parameters are set to False, **drMD** will automatically generate these files for you
 
 ---
-<a id="Operations"></a>
-## :brain: Operations
-This is new to the MS suite as a way for users to run sequential simulations. This is optional as users can still run normal config files through either drMD or drReferral.
-
-<a id="OperationName"></a>
-## :heart: OperationName
-*(str)* This specifies the name of the current simulation being run. Additonaly, due to the growing complexity of a multi-Operation config file, drReferral can use the Operation name to run "Standard Operations" if it maches a standard operation yaml file.
-
-<a id="Cutoff"></a>
-## :heart: Cutoff
-*int* This is for ESI simulations only. This specifies the cutoff distance to remove water molecules for ESI simulations
-
-**Default Value**: `10`
-
-<a id="maxIterationsESI"></a>
-## :heart: Cutoff
-*int* This is for ESI simulations only. This specifies the maximum number of ESI simulations to run (optional).
-
-
-<a id="Type"></a>
-## :heart: Type
-*(str)* This is the type of system to be run in drMD. Depending on Type a diffrent drMD "Wing" will be used
-The current Types are "Solution", "Vacuum"  and "ESI"
-
-Condensed config example:
-```yaml
-Operations:
-  - OperationName: Solvent_Equilibriation
-  - OperationName: Solvent_Metadynamics
-  - OperationName: ESI
-  - OperationName: Vacuum_Equilibriation
-  - OperationName: Vacuum_Metadynamics
-```
-
-Expanded config example:
-```yaml
-Operations:
-  - OperationName: Solvent_Equilibriation
-    Type: Solution
-    simulationInfo:
-    - stepName: "01_energy_minimisation"
-        type: "EM"
-        temp: 300
-      maxIterations: -1
-```
-Extra Expanded config example:
-```yaml
-Operations:
-  - OperationName: Solvent_Equilibriation
-    Type: Solution
-    miscInfo:
-      forcefield: 
-        protein: a19SB
-        water: Tip4p
-      pH: 7.4
-      firstAidMaxRetries: 10
-      writeMyMethodsSection: True
-      skipPdbTriage: False
-      trajectorySelections:
-      - selection:
-          keyword: all
-    simulationInfo:
-    - stepName: "01_energy_minimisation"
-        type: "EM"
-        temp: 300
-      maxIterations: -1
-```
-
-<a id="stepnamesiminfo"></a>
-### :anatomical_heart:  stepName
 
 <a id="simulationinfo"></a>
 ## :brain: simulationInfo
@@ -504,8 +436,8 @@ Example Energy Minimisation syntax:
 ```yaml
 simulationInfo:
   - stepName: "01_energy_minimisation"
-    type: "EM"
-    temp: 300
+    simulationType: "EM"
+    temperature: 300
     maxIterations: -1
 ```
 This will run a energy minimisation until the energy converges
@@ -522,8 +454,10 @@ For "normal" MD simulations using NVT or NpT ensembles, as well as for Metadynam
  *(str)* This is the timestep of the simulation, as a string "int unit" eg. "2 fs"
 
 <a id="heavyProtons"></a>
-#### :anatomical_heart: heavyAtoms
+#### :anatomical_heart: heavyProtons
 *(bool)*  If set to True, the mass of each proton will be set to 4 amu instead of 1 amu in this simulation step (this increase in mass is compensated by reducing the mass of nearby heavy atoms). On its own, this setting does nothing. It does however allow you to perform you simulation step with a longer [timestep](#timestep) (we recommend 4 fs). Simulations run with longer timesteps will be faster, but can be prone to instability. 
+
+**Default Value**: `False`
 
 <a id="loginterval"></a>
 #### :anatomical_heart: logInterval
@@ -533,10 +467,10 @@ Example NVT simulation syntax:
 ```yaml
 simulationInfo:
   - stepName: "02_NVT_pre-equilibration"
-    type: "NVT"
+    simulationType: "NVT"
     duration: "100 ps"
     timestep: "2 fs"
-    temp: 300
+    temperature: 300
     logInterval: "10 ps"
 ```
 This will run a 100 ps NVT molecular dynamics simulation with a timestep of 2 fs, a temp of 300 and a logInterval of 10 ps
@@ -555,8 +489,8 @@ If you want to do any post-processing, you will need to provide the following pa
 If you wish to collect PDB files that represent the last frame of each simulation, you may include the following parameter in **aftercareInfo**:
 
 <a id="endpointinfo"></a>
-### :brain: endpointInfo
-*(dict)* This is a dictionary containing the parameters the following parameters:
+### :brain: endPointInfo
+*(dict)* This is a dictionary containing the following parameters (note the capital **P** in `endPointInfo`):
 
 <a id="stepnamesendpoint"></a>
 #### :anatomical_heart: stepNames
@@ -592,6 +526,57 @@ Molecular Dynamics simulations can generate very large output files that can bec
 <a id="collatevitalsreports"></a>
 #### :anatomical_heart: collateVitalsReports
 *(bool)* If True, will collate vitals reports from the trajectories generated by the MD simulations into the **00_vitals_reports** directory in your specified output directory.
+
+**Default Value**: `False`
+
+The following options in **aftercareInfo** delete simulation directories when your run has finished, to save disk space:
+
+<a id="removestepdirs"></a>
+#### :anatomical_heart: removeStepDirs
+*(list of str)* A list of stepNames whose directories will be deleted from each runDir after the run has finished. This is useful for removing preparation or equilibration steps you no longer need.
+
+**Default Value**: `False` (nothing is removed)
+
+<a id="removeallsimulationdirs"></a>
+#### :anatomical_heart: removeAllSimulationDirs
+*(bool)* If True, every simulation directory is deleted after the run, so only the collated directories (endpoint, cluster and vitals outputs) are kept. When this is True, `removeStepDirs` is ignored.
+
+**Default Value**: `False`
+
+  > :medical_symbol:
+  > This saves a lot of storage, but **all of your trajectory files will be lost**.
+
+<a id="ccsreporterinfo"></a>
+### :brain: ccsReporterInfo
+*(dict)* *Gas-phase and ESI simulations only.* If this is included in **aftercareInfo**, **drMD** calculates the collision cross-section (CCS) of each trajectory frame using the ShadowScreen method, and then clusters the structures by CCS. The analysis runs as soon as each listed step finishes. For ESI simulations, the droplet's water and ions are excluded, so the CCS is that of the protein and any ligands. It contains the following parameters:
+
+  - **steps** *(list of str)*: The stepNames whose trajectories will be analysed. **Required**
+  - **stride** *(int)*: Analyse every *n*th trajectory frame. **Required**
+  - **gas** *(str)*: The probe gas, *"N2"* or *"He"*. **Required**
+  - **model** *(str)*: The structural representation used for the CCS calculation, *"AA"* (all-atom) or *"CG"* (coarse-grained). **Required**
+  - **savePlots** *(bool)*: If True, saves plots of the CCS clustering. **Default Value**: `False`
+  - **visualiseRepresentation** *(bool)*: If True, renders the ShadowScreen projections for each representative (cluster) structure. **Default Value**: `False`
+
+Example aftercareInfo:
+```yaml
+aftercareInfo:
+  endPointInfo:
+    stepNames: ["03_production"]
+  clusterInfo:
+    stepNames: ["03_production"]
+    nClusters: 10
+    clusterBy:
+      - selection:
+          keyword: "backbone"
+  collateVitalsReports: True
+  removeStepDirs: ["01_energy_minimisation"]
+  ccsReporterInfo:
+    steps: ["03_production"]
+    stride: 10
+    gas: "N2"
+    model: "AA"
+    savePlots: True
+```
 
 ---
 
@@ -766,7 +751,7 @@ Within the **metaDynamicsInfo** dictionary, you must provide the following param
 
 <a id="frequency"></a>
 #### :anatomical_heart: frequency
-*(int)* How often (in time steps) gaussians will be added to the bias potential
+*(int)* How often (in time steps) gaussians will be added to the bias potential. Optional: defaults to 50 if not given. Used by all simulation types (gas, solution and ESI).
 
 <a id="biases"></a>
 #### :anatomical_heart: biases
@@ -778,7 +763,8 @@ Within each dictionary in **biases** you must provide the following parameters:
 ###### :anatomical_heart: biasVar
 *(str)* This is the type of biasVariable that will be added.
 
-> Accepted arguments for **biasVar** are **"RMSD"**, **"torsion"** **"distance"** and **"angle"**
+> Accepted arguments for **biasVar** (case-insensitive) are **"RMSD"**, **"torsion"**, **"distance"**, **"angle"** and **"RG"** (radius of gyration).
+> All simulation types (gas, solution and ESI) also accept **"COORDINATION"** and **"CCS"**, which have their own extra options (see [COORDINATION options](#coordinationbias) and [CCS options](#ccsbias) below).
 
 <a id="minvalue"></a>
 ###### :anatomical_heart: minValue
@@ -805,6 +791,101 @@ Within each dictionary in **biases** you must provide the following parameters:
 > :medical_symbol:
 > You will also need to specify at least one biasVariable for the simulation to sample.
 > You can specify as many biasVariables as you wish, with one dictionary per biasVariable
+
+> :medical_symbol:
+> Units of **minValue**, **maxValue** and **biasWidth**: degrees for torsion and angle; Angstroms for RMSD, distance and RG; unitless (number of contacts) for COORDINATION.
+
+<a id="coordinationbias"></a>
+##### :anatomical_heart: COORDINATION bias options
+A COORDINATION bias drives the native coordination number (CN): a smooth count of residue–residue contacts, computed from the centre of the selected atoms in each residue. As the protein unfolds, CN goes down. As well as **minValue**, **maxValue**, **biasWidth** and **selection**, the bias dictionary accepts these optional parameters:
+
+  - **r0** *(float, Angstrom)*: Midpoint of the switching function. **Default Value**: `6.8`
+  - **n** *(int)*: Numerator exponent of the switching function. **Default Value**: `6`
+  - **m** *(int)*: Denominator exponent of the switching function. **Default Value**: `12`
+  - **nativeContactsOnly** *(bool)*: Only count residue pairs that are in contact in the starting structure. **Default Value**: `True`
+  - **nativeCutoff** *(float, Angstrom)*: The distance between residue centres that defines a native contact. **Default Value**: `8.0`
+  - **minSequenceSeparation** *(int)*: Ignore residue pairs on the same chain that are closer than this in sequence. **Default Value**: `2`
+
+<a id="ccsbias"></a>
+##### :anatomical_heart: CCS bias options
+CCS biases work in gas-phase, ESI and solution simulations. Water and ions (droplet or solvent box) are always left out: they are removed from the bias selection and from every CCS calculation, so the CCS is that of the protein and any ligands. In ESI simulations the CCS is calculated as in the [CCS analysis](#ccsreporterinfo) for ESI. In solution simulations the bias works on the CCS that each solution conformation would have in the gas phase (ShadowScreen, as for gas-phase simulations).
+
+A CCS bias steers the simulation into a window of collision cross-section values. OpenMM cannot calculate CCS with analytic gradients, so a variable that stands in for CCS is biased (the **proxy**).
+
+By default (*proxy: "SMS"*) the biased variable is a **predicted CCS in Å²**, from the scaled macroscopic sphere model of Kulesza *et al.* (*J. Phys. Chem. B* 2018, 122, 8317):
+
+CCS = CCS<sub>ref</sub> + C (1/r<sub>1,ref</sub> − 1/r<sub>1</sub>), with r<sub>1</sub> = √(5/3) R<sub>g</sub>
+
+CCS<sub>ref</sub> and r<sub>1,ref</sub> come from the starting structure (its ShadowScreen CCS and R<sub>g</sub>), so the prediction matches ShadowScreen at the start. Below the minimal-volume hard-sphere radius r<sub>HS</sub> = (a Σ r<sub>vdW</sub><sup>3</sup>)<sup>1/3</sup> the protein cannot compact any further, so the prediction levels off there. Because the prediction is a smooth function of the atom positions, metadynamics can bias it directly: Gaussians are deposited as in standard well-tempered metadynamics, harmonic walls keep the predicted CCS inside the CCS window, and **freeEnergy.csv is a free energy profile along (predicted) CCS**. ShadowScreen still runs every **interval** depositions, and by default (**adaptiveSlope**) its CCS values are used to **refit the slope of the prediction during the run**. The bias is deposited along the starting prediction, which is linearly related to the refitted one, so the bias already deposited stays valid. Only the walls, which follow the refitted prediction, and the CCS axis of the free energy change. ccsSteering.csv logs each ShadowScreen CCS next to the prediction and the current slope. At the end of the step drMD writes ccsCalibration.csv and freeEnergyCCS.csv (free energy against the final predicted CCS), and logs the final slope.
+
+With *proxy: "RG"* or *"CN"*, drMD instead periodically calculates the CCS with ShadowScreen and offsets the Gaussians so that the proxy is pushed in whichever direction brings the CCS back into the window.
+
+> :medical_symbol:
+> With the RG or CN proxy, the free energy from a CCS-biased run is **not** a valid free energy estimate: use them only to generate structures within a CCS window. With the SMS proxy the free energy is valid, but along the *predicted* CCS: check ccsCalibration.csv to see how well the prediction followed ShadowScreen. If the starting CCS is outside the window, the walls move into the window over the first **rampFraction** of the step. Treat that part of the run as equilibration.
+
+The bias dictionary accepts the following parameters (as well as **selection**):
+
+  - **proxy** *(str)*: The variable that is biased: *"SMS"* (predicted CCS, Å²), *"RG"* (radius of gyration, Angstrom) or *"CN"* (long-range native coordination number). **Default Value**: `SMS`
+  - **minValue**, **maxValue**, **biasWidth** *(float)*: Range and Gaussian width of the proxy variable. For SMS, these are in Å² and default to the CCS window ± 5 biasWidths and 1% of the starting CCS. For RG, these default to 0.8×, 3.0× and 0.04× the starting Rg. For CN, minValue defaults to 0, maxValue to 1.2× the starting CN, and biasWidth **must be given**.
+  - **longRangeSeparation** *(int)*: The sequence separation that splits local contacts from long-range contacts. **Default Value**: `8`
+  - **protectLocalOrder** *(bool)*: Add a wall that stops local native contacts being lost wholesale. **Default Value**: `True`
+  - **localFloor** *(float, 0–1)*: The fraction of local native contacts below which the wall switches on. **Default Value**: `0.8`
+  - **localK** *(float, kJ/mol)*: The force constant of the wall. **Default Value**: `10000`
+  - All of the optional [COORDINATION options](#coordinationbias)
+  - **ccsInfo** *(dict)*: CCS settings, **required**:
+    - **ccsRange** *(list of 2 floats, Å²)*: [minCCS, maxCCS] window to explore, **or**
+    - **targetCCS** *(float, Å²)*: The CCS to steer towards, with **tolerance** *(float, Å²)* setting the window to targetCCS ± tolerance. **Default tolerance**: 3% of targetCCS
+    - **interval** *(int)*: Number of Gaussian depositions between CCS calculations. **Default Value**: `10`
+    - **gaussianOffset** *(float)*: RG / CN only. How far (in biasWidths) Gaussians are offset from the current value when the CCS is outside the window. **Default Value**: `1.0`
+    - **gas** *(str)*: ShadowScreen probe gas, *"N2"* or *"He"*. **Default Value**: `N2`
+    - **model** *(str)*: ShadowScreen model, *"AA"* or *"CG"*. **Default Value**: `AA`
+    - **rotations** *(int)*: Number of ShadowScreen rotations. **Default Value**: `1000`
+    - **resolution** *(float, Angstrom)*: ShadowScreen grid resolution. **Default Value**: `0.5`
+    - SMS only:
+      - **slope** *(float, Å³)*: C in the equation above. **Default**: the paper's value, χπr<sub>HS</sub><sup>3</sup>, with χ set by the starting CCS. With **adaptiveSlope** this is the starting value: the final refitted slope is logged at the end of each step.
+      - **adaptiveSlope** *(bool)*: Refit the slope during the run from the ShadowScreen CCS values: a least-squares fit through the starting structure, over every check so far (and any **calibrationPdbs**). Refitting starts once the checks span 5% of the starting CCS. Each refit changes the slope by at most 10%. Not available with **fragments**. **Default Value**: `True`
+      - **adaptiveMinSamples** *(int)*: Number of CCS checks (calibration structures included) needed before the first refit. **Default Value**: `10`
+      - **calibrationPdbs** *(list of str)*: Extra structures of the same system with the same atoms, for example the end-point PDB of an earlier, more unfolded run. The slope is fitted to their ShadowScreen CCS (the paper's two-point approximation). At least one must differ in R<sub>g</sub> from the starting structure by more than 5%.
+      - **hardSphereScale** *(float)*: a in r<sub>HS</sub>. Lower it to let the predictor reach CCS values below the starting structure. **Default Value**: `0.85`
+      - **wallK** *(float, kJ/mol/Å⁴)*: Force constant of the CCS window walls, E = ½ wallK (distance outside window)². `0` removes the walls. **Default Value**: `0.1`
+      - **rampFraction** *(float, 0–1)*: If the starting CCS is outside the window, the fraction of the step over which the walls move into the window. **Default Value**: `0.25`
+      - **fragments** *(list of 2 selections)*: For a dimer that may dissociate. The prediction switches smoothly between the whole complex and the sum of the two fragments, depending on the distance between their centres of mass (eqs 14–15 of the paper).
+      - **dissociationDistance** *(float, Å)*: Centre-of-mass distance at which the switch is halfway. **Default**: the starting distance + half the smaller fragment's r<sub>1</sub>
+      - **dissociationSharpness** *(float, 1/Å)*: Steepness of the switch. **Default Value**: `1.0`
+
+> :medical_symbol:
+> For the SMS proxy, select **every atom** of the protein (e.g. keyword *"protein"*): the hard-sphere radius is built from the atomic volumes of the selection, so a CA-only selection gives a slope that is far too shallow.
+
+Example CCS bias:
+```yaml
+      biases:
+        - biasVar: "CCS"
+          proxy: "SMS"
+          selection:
+            keyword: "protein"
+          ccsInfo:
+            ccsRange: [1400, 1700]
+            gas: "N2"
+            interval: 10
+```
+
+Example CCS bias for a dimer, with a calibrated slope:
+```yaml
+      biases:
+        - biasVar: "CCS"
+          selection:
+            keyword: "protein"
+          ccsInfo:
+            ccsRange: [2600, 3000]
+            slope: 21700
+            fragments:
+              - keyword: "custom"
+                customSelection:
+                  - {CHAIN_ID: A, RES_NAME: _, RES_ID: _, ATOM_NAME: _}
+              - keyword: "custom"
+                customSelection:
+                  - {CHAIN_ID: B, RES_NAME: _, RES_ID: _, ATOM_NAME: _}
+```
 
 
 Example MetaDynamics syntax:
@@ -914,6 +995,116 @@ simulationInfo:
     restraintInfo: *equilibrationRestraints
 
 ```
+---
+
+<a id="operations"></a>
+## :medical_symbol: Chaining simulations with Operations :medical_symbol:
+A standard config file has a single `simulationInfo` list. To run several *different kinds* of simulation one after another (for example, equilibrate in solution, then strip the water and simulate in the gas phase), replace the top-level `simulationInfo` with an **Operations** list.
+
+`pathInfo`, `hardwareInfo`, `miscInfo` and `ligandInfo` are given once at the top of the file and shared by every operation. Each operation is run in its own sub-directory of `outputDir` (`outputDir/<OperationName>`), and the endpoint PDBs of its last step become the input of the next operation.
+
+### :brain: Operations
+*(list of dicts)* Each entry in **Operations** is one operation, and may contain the following parameters:
+
+<a id="operationname"></a>
+#### :anatomical_heart: OperationName
+*(str)* The name of the operation, used to name its output directory. **Required**
+
+If an operation has **no** `simulationInfo`, the name is used to load one of **drMD**'s standard operations (found in `src/StandardOperations`), and its [type](#operationtype) is set from the name:
+  - `Solvent_Equilibriation`: energy minimisation and equilibration in solution
+  - `Solvent_Metadynamics`: metadynamics in solution
+  - `Vacuum_Equilibriation`: energy minimisation, then NVT and NPT equilibration in vacuum
+  - `Vacuum_Metadynamics`: metadynamics in vacuum
+  - any name containing `ESI`: an ESI desolvation operation (its steps are generated automatically)
+
+<a id="operationtype"></a>
+#### :anatomical_heart: type
+*(str)* How the operation is simulated. **Required** if you supply your own `simulationInfo` (`Type` is also accepted; the value is not case-sensitive). Every operation's type is checked before the first operation runs, and an unknown type stops the run with an error. Accepted arguments are:
+  - `Solution`: simulated in a solvent box
+  - `Vacuum`: water is removed from the input PDBs and the system is simulated in the gas phase
+  - `VacuumCM`: a gas-phase run in which the `duration` of the last step is split into 20 ps chunks. Each chunk runs an energy minimisation (the operation's first EM step, or a default one) followed by the last step as NVT for that chunk's duration, starting from the previous chunk's endpoint. Other steps in the operation are not run. The chunks are then combined into one trajectory. Each chunk is a separate drMD run, so long durations are slow: a warning is printed if the duration needs more than 50 chunks (1 ns)
+  - `ESI`: electrospray ionisation desolvation. The protein is placed in a charged water droplet, and repeated simulations are run until all the water has evaporated (or until [maxESIIter](#maxesiiter) is reached). Each cycle's config is written to `Config_Files/<OperationName>_ESI_<n>.yaml`, and every cycle's methods are added to `Full_Methods_Report.md`
+
+#### :anatomical_heart: simulationInfo
+*(list of dicts)* The simulation steps for this operation, written exactly as in a standard config ([simulationInfo](#simulationinfo)). Optional for standard operations; not used for ESI operations.
+
+#### :anatomical_heart: miscInfo
+*(dict)* Optional. If given, it **replaces** the top-level [miscInfo](#miscinfo) for this operation only.
+
+#### :anatomical_heart: aftercareInfo
+*(dict)* Optional [aftercareInfo](#aftercareinfo) for this operation. If you leave out `endPointInfo`, **drMD** adds one for the last step automatically, so the next operation has starting structures.
+
+The following parameters are only used by `ESI` operations:
+
+<a id="esimode"></a>
+#### :anatomical_heart: mode
+*(str)* The ion mode of the droplet: `Positive` or `Negative`. The droplet's net charge (protein + ligands + ions) is set to +z<sub>R</sub> or −z<sub>R</sub>, where z<sub>R</sub> = 8π√(γε<sub>0</sub>R<sup>3</sup>)/e is the Rayleigh limit for a water droplet of radius R (γ = 0.072 N m<sup>-1</sup>). The protein's own charge comes from [charge](#systemcharge).
+
+As the droplet shrinks, its charge is reduced to stay within the Rayleigh limit, mimicking ion evaporation and Coulomb fission. Between ESI cycles, after the distant waters are removed:
+  1. Ions (of either sign) that have left the droplet are removed. These are ions further than [cutoff](#esicutoff) from the protein, or more than 6 Å from any water or protein atom.
+  2. The droplet radius is worked out from the volume of the remaining water (29.9 Å<sup>3</sup> per molecule) and protein/ligands (density 1.35 g cm<sup>-3</sup>), and the Rayleigh limit is recalculated for that radius.
+  3. The outermost charge-carrying ions (Na<sup>+</sup> in Positive mode, Cl<sup>-</sup> in Negative mode) are removed until the droplet's net charge is at or below the new limit. The protein's protonation state is not changed, so if the protein's charge alone is above the limit, a warning is printed.
+
+Each cycle's radius, limit and ion removals are recorded in `rayleigh_charge_log.csv` in that cycle's `00_operation_inputs/<OperationName>/ESI_<n>` folder. Electrostatics use plain Coulomb with no cutoff (ε = 1), because the explicit water provides the screening.
+
+**Default Value**: `Positive`
+
+  > :medical_symbol:
+  > ESI operations also need [charge](#systemcharge) to be set in `miscInfo` (the operation's own `miscInfo` if it has one, otherwise the top-level one).
+
+<a id="esicutoff"></a>
+#### :anatomical_heart: cutoff
+*(int or float)* Distance in Angstroms. After each ESI cycle, every water molecule further than `cutoff` from the protein (all of its atoms) is removed before the next cycle, which mimics the droplet shrinking as water evaporates.
+
+**Default Value**: `100`
+
+<a id="maxesiiter"></a>
+#### :anatomical_heart: maxESIIter
+*(int)* The maximum number of ESI evaporation cycles to run. If this is not set, cycles continue until no water is left.
+
+Example Operations config:
+```yaml
+pathInfo:
+  inputDir: /home/user/drMD/inputs
+  outputDir: /home/user/drMD/outputs
+hardwareInfo:
+  parallelCPU: 4
+  platform: CPU
+  subprocessCpus: 1
+miscInfo:
+  forcefield:
+    protein: a99SB-ILDN
+    water: Tip4p
+  pH: 7.4
+  charge: 8
+  chargeMethod: dynamic
+
+Operations:
+  - OperationName: Solvent_Equilibriation      ## standard operation, no simulationInfo needed
+  - OperationName: ESI_desolvation
+    type: ESI
+    mode: Positive
+    maxESIIter: 20
+  - OperationName: Gas_Production
+    type: Vacuum
+    simulationInfo:
+      - stepName: 01_NVT_production
+        simulationType: NVT
+        duration: 10 ns
+        timestep: 4 fs
+        heavyProtons: True
+        temperature: 300
+        logInterval: 10 ps
+    aftercareInfo:
+      ccsReporterInfo:
+        steps: ["01_NVT_production"]
+        stride: 10
+        gas: N2
+        model: AA
+```
+
+> :medical_symbol:
+> You can keep shared restraint lists inside an operation (for example under an `equilibriationRestraints` key) and reference them with YAML anchors, as described in [Advanced YAML-ing with variables](#advanced-yaml-ing-with-variables).
 ---
 
 # :medical_symbol: WORKED EXAMPLES :medical_symbol:

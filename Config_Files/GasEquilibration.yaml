@@ -1,0 +1,37 @@
+aftercareInfo:
+  endPointInfo:
+    stepNames:
+    - 02_NVT_pre-equilibriation
+hardwareInfo:
+  parallelCPU: 4
+  platform: CPU
+  subprocessCpus: 1
+miscInfo:
+  Charge: 8
+  ChargeMethod: Dynamic
+  box: cubic
+  firstAidMaxRetries: 10
+  forcefield:
+    protein: a99SB-ILDN
+    water: Tip4p
+  pH: 7.4
+  skipPdbTriage: false
+  trajectorySelections:
+  - selection:
+      keyword: all
+  writeMyMethodsSection: true
+pathInfo:
+  inputDir: /home/matt/drMD_Test/Dynamic_Test_Output/Solvent_Equilibriation/00_collated_pdbs/02_NVT_pre-equilibriation
+  outputDir: /home/matt/drMD_Test/Dynamic_Test_Output/GasEquilibration
+simulationInfo:
+- maxIterations: -1
+  simulationType: EM
+  stepName: 01_energy_minimisation
+  temperature: 300
+- duration: 1 ps
+  heavyProtons: true
+  logInterval: 1 ps
+  simulationType: NVT
+  stepName: 02_NVT_pre-equilibriation
+  temperature: 300
+  timestep: 4 fs
