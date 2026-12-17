@@ -2,8 +2,6 @@
 import os
 from os import path as p
 import numpy as np
-import sys
-import pytraj as pt
 
 ## OPENMM LIBRARIES
 import openmm.app as app
@@ -16,14 +14,19 @@ from mdtraj.utils.validation import TypeCastPerformanceWarning
 warnings.filterwarnings("ignore", category=TypeCastPerformanceWarning)
 
 ## drMD LIBRARIES
-from Surgery import drRestraints, drFirstAid
+from Surgery import drRestraints
 from ExaminationRoom import drLogger, drCheckup
 from UtilitiesCloset import drFixer, drSelector, drMethodsWriter
 
 ## CLEAN CODE
-from typing import Optional, Dict, List, Tuple, Union, Any
+from typing import Optional, Dict, List, Any
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 
+###########################################################################################
+def kelvin_number(temperature: Any) -> float:
+    """Plain number of kelvin (for the methods log), whether temperature is a Quantity or a number"""
+    value = temperature.value_in_unit(unit.kelvin) if unit.is_quantity(temperature) else temperature
+    return int(value) if isinstance(value, float) and value.is_integer() else value
 ###########################################################################################
 def initialise_simulation(prmtop: app.AmberPrmtopFile,
                            inpcrd: app.AmberInpcrdFile,
@@ -77,15 +80,15 @@ def initialise_simulation(prmtop: app.AmberPrmtopFile,
     ## use static temperature if specified, or use first value in temperatureRange to start with
     if "temperature" in sim:
         initailSimulationTemp = sim["temperature"]
-        drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "temperature", initailSimulationTemp)
+        drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "temperature", kelvin_number(initailSimulationTemp))
     elif "temperatureRange" in sim:
         initailSimulationTemp = sim["temperatureRange"][0]
-        drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "temperatureRange", sim["temperatureRange"])
+        drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "temperatureRange", [kelvin_number(temp) for temp in sim["temperatureRange"]])
 
     ## deal with any restraints
     system: openmm.System = drRestraints.restraints_handler(system, prmtop, inpcrd, sim, saveFile, refPdb)
 
-    ## setup an intergrator
+    ## setup an integrator
     if sim["simulationType"].upper() == "EM":
         integrator: openmm.Integrator = openmm.LangevinMiddleIntegrator(initailSimulationTemp,
                                                                       1/unit.picosecond,
@@ -101,7 +104,7 @@ def initialise_simulation(prmtop: app.AmberPrmtopFile,
         drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "timeStep", f"{sim['timestep']}")
         drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "friction", "1 ps^-1")
 
-    simulation: app.simulation.Simulation = app.simulation.Simulation(prmtop.topology, system, integrator, )
+    simulation: app.simulation.Simulation = app.simulation.Simulation(prmtop.topology, system, integrator, platform)
 
     return simulation, integrator
 
@@ -124,42 +127,61 @@ def process_sim_data(sim: Dict) -> Dict:
     if "processed" in sim:
         return sim
 
-    # Set up unit translator
+    # Set up unit translator (units accepted by drConfigTriage.check_time_input, plus "us")
     timescale: Dict = {"fs":unit.femtoseconds,
                  "ps":unit.picoseconds,
-                 "ns":unit.nanoseconds}
-    
+                 "ns":unit.nanoseconds,
+                 "us":unit.microseconds,
+                 "ms":unit.milliseconds}
+
+    def read_time(key: str) -> unit.Quantity:
+        ## config problems raise ConfigError (not ValueError) so firstAid does not treat them as a crash
+        try:
+            value = sim[key]
+            if unit.is_quantity(value):
+                return value
+            timeData = str(value).split()
+            return float(timeData[0]) * timescale[timeData[1]]
+        except (KeyError, IndexError, ValueError, TypeError) as error:
+            raise drRestraints.ConfigError(
+                f"Could not read '{key}' ({sim.get(key)!r}) in simulation step {sim.get('stepName')}: "
+                f"expected the format \"10 ps\" with a unit in {list(timescale.keys())}") from error
+
     # Read timestep data and process it
-    timestepData = sim["timestep"].split()
-    timestep: unit.Quantity = float(timestepData[0]) * timescale[timestepData[1]]
+    timestep: unit.Quantity = read_time("timestep")
     sim["timestep"] = timestep
 
     # Read duration data and process it
-    durationData = sim["duration"].split()
-    duration: int = int(durationData[0]) * timescale[durationData[1]]
+    duration: unit.Quantity = read_time("duration")
     sim["duration"] = duration
 
-    # Read log interval data and process it
-    logIntervalData = sim["logInterval"].split()
-    logInterval: unit.Quantity = float(logIntervalData[0]) * timescale[logIntervalData[1]]
-    logIntervalInSteps: int = int(round(logInterval / timestep))
+    # Read log interval data and process it (at least one step between reports)
+    logInterval: unit.Quantity = read_time("logInterval")
+    logIntervalInSteps: int = max(1, int(round(logInterval / timestep)))
     sim["logInterval"] = logIntervalInSteps
 
     # Calculate number of steps
-    nSteps: int = int(duration / timestep)
+    nSteps: int = int(round(duration / timestep))
+    if nSteps < 1:
+        raise drRestraints.ConfigError(f"duration {duration} is shorter than one timestep ({timestep}) in simulation step {sim.get('stepName')}")
     sim["nSteps"] = nSteps
 
     # Calculate number of log steps (every 500 steps)
     nLogSteps: int = round(nSteps / 500)
     sim["nLogSteps"] = nLogSteps
 
-    # Process temperature
-    if "teperature" in sim:
-        temperature: unit.Quantity = sim["teperature"] * unit.kelvin
-        sim["teperature"] = temperature
-    elif "temperatureRange" in sim:
-        tempRange = [int(val) * unit.kelvin for val in sim["temperatureRange"]]
-        sim["temperatureRange"] = tempRange
+    # Process temperature (config gives plain numbers in kelvin)
+    try:
+        if "temperature" in sim:
+            if not unit.is_quantity(sim["temperature"]):
+                sim["temperature"] = float(sim["temperature"]) * unit.kelvin
+        elif "temperatureRange" in sim:
+            tempRange = [val if unit.is_quantity(val) else float(val) * unit.kelvin for val in sim["temperatureRange"]]
+            if len(tempRange) == 0:
+                raise ValueError("temperatureRange is empty")
+            sim["temperatureRange"] = tempRange
+    except (ValueError, TypeError) as error:
+        raise drRestraints.ConfigError(f"Could not read temperature/temperatureRange in simulation step {sim.get('stepName')}: {error}") from error
 
     sim["processed"] = True
     return sim
@@ -171,7 +193,7 @@ def init_reporters(simDir: str,
                           dcdAtomSelections: List[Dict],
                             refPdb: FilePath) -> app.Simulation:
     """
-    Initializes and returns a dictionary of reporters for a simulation.
+    Creates the simulation's reporters and attaches them to the simulation.
     Uses OpenMM StateDataReporter for temperature, volume and density and energies
     Uses mdtraj DCDReporter for trajectories (this enables atom selection to lower file sizes)
 
@@ -179,16 +201,15 @@ def init_reporters(simDir: str,
         simDir (str): The directory where the simulation files will be saved.
         nSteps (int): The total number of simulation steps.
         reportInterval (int): The interval at which the reporters will report.
+        simulation (app.Simulation): The simulation object that the reporters are attached to.
+        dcdAtomSelections (List[Dict]): Selections (each with a "selection" key) of atoms to write to the DCD trajectory.
+        refPdb (FilePath): The reference PDB file used to resolve the DCD atom selections to atom indexes.
 
     Returns:
-        dict: A dictionary containing the initialized reporters. The keys are the names of the reporters and the values are lists containing the reporter object and the corresponding file.
+        app.Simulation: The simulation object with the vitals, progress, trajectory and checkpoint reporters appended.
 
-    The function initializes and returns a dictionary of reporters for a simulation. It takes in the simulation directory, the total number of simulation steps, and the report interval. The reporters are initialized with the appropriate file paths and report intervals. The dictionary contains the initialized reporters, with the keys being the names of the reporters and the values being lists containing the reporter object and the corresponding file.
-
-    Example usage:
-    ```
-    reporters = init_reporters("/path/to/simulation", 1000, 100)
-    ```
+    The vitals and progress CSVs, the DCD trajectory (of the selected atoms only) and the checkpoint
+    are all written to simDir every reportInterval steps.
     """
     ## as well as temperature, volume and density
     vitalsCsv = p.join(simDir, "vitals_report.csv")
@@ -226,13 +247,17 @@ def init_reporters(simDir: str,
 
     return  simulation
 ###########################################################################################
-def load_simulation_state(simulation: app.Simulation, saveFile: FilePath) -> app.Simulation:
+def load_simulation_state(simulation: app.Simulation, saveFile: FilePath,
+                          inpcrd: Optional[app.AmberInpcrdFile] = None,
+                          resetStepCount: bool = False) -> app.Simulation:
     """
     Load the simulation state from a checkpoint or XML file.
 
     Args:
         simulation (app.Simulation): The simulation object.
-        saveFile (str): The path to the checkpoint or XML file.
+        saveFile (FilePath): The path to the checkpoint or XML file. If empty, positions are taken from inpcrd.
+        inpcrd (Optional[app.AmberInpcrdFile]): Input coordinates used when no saveFile is given.
+        resetStepCount (bool): If True, reset time and step count to zero after loading a .chk file.
 
     Returns:
         app.Simulation: The modified simulation object.
@@ -248,18 +273,32 @@ def load_simulation_state(simulation: app.Simulation, saveFile: FilePath) -> app
     method of the simulation object.
     """
     # Determine the file extension of the saveFile
+    ## no saveFile (e.g. the first step is not an EM): start from the input coordinates
+    if not saveFile:
+        if inpcrd is None:
+            raise ValueError("No saveFile or input coordinates given to load the simulation state from")
+        simulation.context.setPositions(inpcrd.positions)
+        simulation.context.setTime(0.0)
+        simulation.context.setStepCount(0)
+        return simulation
     saveFileExt: str = p.splitext(saveFile)[1]
 
     # Load the simulation state from a checkpoint file
+    ## keep the time and step count so a resumed step only runs its remaining steps
     if saveFileExt == ".chk":
         simulation.loadCheckpoint(saveFile)
+        ## a fresh step (e.g. firstAid EM from an exploded checkpoint) starts its own count at zero
+        if resetStepCount:
+            simulation.context.setTime(0.0)
+            simulation.context.setStepCount(0)
     # Load the simulation state from an XML file
+    ## this is the end of the previous step, so reset time and step count to zero
     elif saveFileExt == ".xml":
         simulation.loadState(saveFile)
-
-    ## reset time and step count of simulation to zero
-    simulation.context.setTime(0.0)
-    simulation.context.setStepCount(0)
+        simulation.context.setTime(0.0)
+        simulation.context.setStepCount(0)
+    else:
+        raise ValueError(f"Cannot load simulation state from {saveFile}: expected a .chk or .xml file")
 
     # Return the modified simulation object
     return simulation
@@ -277,7 +316,7 @@ def run_molecular_dynamics(prmtop: app.AmberPrmtopFile,
                                        config: Dict) -> FilePath:
     """
     Sets up and runs a molecular dynamics simulation
-    Using either the isothermal-isobaric (NpT) or cannonical (NVT) ensembles
+    Using either the isothermal-isobaric (NpT) or canonical (NVT) ensembles
 
     Args:
         prmtop (app.Topology): The topology of the system.  
@@ -287,7 +326,7 @@ def run_molecular_dynamics(prmtop: app.AmberPrmtopFile,
         outDir (str): The path to the output directory.
         platform (openmm.Platform): The simulation platform.
         refPdb (str): The path to the reference PDB file.
-        config (Dict): Dictionary containing information for all simluations in this run
+        config (Dict): Dictionary containing information for all simulations in this run
     """
 
     stepName = sim["stepName"]
@@ -306,10 +345,14 @@ def run_molecular_dynamics(prmtop: app.AmberPrmtopFile,
     ## initialise a new system from parameters
     hardwareInfo = config["hardwareInfo"]
     simulation, integrator = initialise_simulation(prmtop, inpcrd, sim, saveFile, refPdb, platform, hardwareInfo)
-    # set up intergrator and system
+    # set up integrator and system
     # load state from previous simulation (or continue from checkpoint)
-    simulation: app.Simulation = load_simulation_state(simulation, saveFile)
-    totalSteps: int = simulation.currentStep + sim["nSteps"]
+    simulation: app.Simulation = load_simulation_state(simulation, saveFile, inpcrd)
+    ## when resuming from a checkpoint, currentStep is the number of steps already run
+    stepsDone: int = min(simulation.currentStep, sim["nSteps"])
+    if stepsDone > 0:
+        drLogger.log_info(f"-->{' '*4}Resuming {stepName} at step {stepsDone} of {sim['nSteps']}", True)
+    totalSteps: int = sim["nSteps"]
     reportInterval: int = sim["logInterval"]
 
     simulation: app.Simulation = init_reporters(
@@ -321,7 +364,7 @@ def run_molecular_dynamics(prmtop: app.AmberPrmtopFile,
         refPdb=refPdb,
     )
 
-    simulation: app.Simulation = step_simulation(simulation, integrator, sim)
+    simulation: app.Simulation = step_simulation(simulation, integrator, sim, stepsDone)
 
 
     drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "totalSteps", str(totalSteps))
@@ -330,7 +373,6 @@ def run_molecular_dynamics(prmtop: app.AmberPrmtopFile,
     # find name to call outFiles
     protName: str = p.basename(p.dirname(simDir))
     # save result as pdb - reset chain and residue Ids
-    state: openmm.State = simulation.context.getState(getPositions=True, getEnergy=True)
     endPointPdb: str = p.join(simDir, f"{protName}.pdb")
     write_pdb(endPointPdb, simulation)
     drFixer.reset_chains_residues(refPdb, endPointPdb, config)
@@ -347,26 +389,32 @@ def run_molecular_dynamics(prmtop: app.AmberPrmtopFile,
 
 ##########################################################################################
 
-def step_simulation(simulation: app.Simulation, integrator: openmm.Integrator, sim: Dict) ->  app.Simulation:
+def step_simulation(simulation: app.Simulation, integrator: openmm.Integrator, sim: Dict, stepsDone: int = 0) ->  app.Simulation:
     ## for simulations with constant temperature
     if "temperature" in sim:
         try:
-            simulation.step(sim["nSteps"])
+            simulation.step(sim["nSteps"] - stepsDone)
             return simulation
         except Exception as e:
             raise e
     ## for simulations with stepped temperature
+    ## split nSteps over the temperatures so the stages add up to exactly nSteps
     nTempSteps = len(sim["temperatureRange"])
-    nStepsPerTempStep = round(sim["nSteps"] / nTempSteps)
-
+    baseSteps, extraSteps = divmod(sim["nSteps"], nTempSteps)
     try:
-        for temperature in sim["temperatureRange"]:
+        stageEnd = 0
+        for i, temperature in enumerate(sim["temperatureRange"]):
+            stageStart = stageEnd
+            stageEnd = stageStart + baseSteps + (1 if i < extraSteps else 0)
+            ## skip the parts of temperature stages that were run before a resume
+            stepsLeftInStage = stageEnd - max(stepsDone, stageStart)
+            if stepsLeftInStage <= 0:
+                continue
             integrator.setTemperature(temperature)
-            simulation.step(nStepsPerTempStep)
+            simulation.step(stepsLeftInStage)
         return simulation
     except Exception as e:
         raise e
-
 ###########################################################################################
 def run_energy_minimisation(prmtop: app.AmberPrmtopFile,
                            inpcrd: app.AmberInpcrdFile,
@@ -381,15 +429,17 @@ def run_energy_minimisation(prmtop: app.AmberPrmtopFile,
     Run energy minimisation on a system.
 
     Args:
-        prmtop (str): The path to the topology file.
-        inpcrd (str): The path to the coordinates file.
-        sim (dict): The simulation parameters.
-        simDir (str): The path to the simulation directory.
+        prmtop (app.AmberPrmtopFile): The topology.
+        inpcrd (app.AmberInpcrdFile): The input coordinates.
+        sim (Dict): The simulation parameters.
+        saveFile (FilePath): The checkpoint or XML file to start from; if empty, the input coordinates are used.
+        outDir (DirectoryPath): The output directory in which the step directory is created.
         platform (openmm.Platform): The simulation platform.
-        refPdb (str): The path to the reference PDB file.
+        refPdb (FilePath): The path to the reference PDB file.
+        config (Dict): The per-system configuration dictionary.
 
     Returns:
-        str: The path to the XML file containing the final state of the simulation.
+        FilePath: The path to the XML file containing the final state of the simulation.
 
     This function runs energy minimisation on a system. The function initializes the
     system, sets up the integrator and simulation, runs the energy minimisation, saves
@@ -405,7 +455,7 @@ def run_energy_minimisation(prmtop: app.AmberPrmtopFile,
     drLogger.log_info(f"Running {stepName} Step for: {protName} {' '*10}", True)
 
 
-    ## create simluation directory
+    ## create simulation directory
     simDir: str = p.join(outDir, sim["stepName"])
     os.makedirs(simDir, exist_ok=True)
 
@@ -413,13 +463,13 @@ def run_energy_minimisation(prmtop: app.AmberPrmtopFile,
     hardwareInfo: Dict = config["hardwareInfo"]
     simulation, _ = initialise_simulation(prmtop, inpcrd, sim, saveFile, refPdb, platform, hardwareInfo)
 
-    ## if needed, convert temperature to kelvin
-    if isinstance(sim["temperature"], int):
+    ## if needed, convert temperature to kelvin (EM steps may only have a temperatureRange)
+    if isinstance(sim.get("temperature"), (int, float)):
         sim["temperature"] = sim["temperature"] * unit.kelvin
 
-    ## set coordinates of simulation 
-    simulation.context.setPositions(inpcrd.positions)
-
+    ## set coordinates of simulation: from saveFile if given (e.g. firstAid minimises the exploded state),
+    ## otherwise from the input coordinates. EM is a fresh step, so step count and time start at zero
+    simulation = load_simulation_state(simulation, saveFile, inpcrd, resetStepCount=True)
 
 
     # Run energy minimisation
@@ -429,7 +479,6 @@ def run_energy_minimisation(prmtop: app.AmberPrmtopFile,
         simulation.minimizeEnergy(maxIterations=sim['maxIterations'])
 
     # save result as pdb - reset chain and residue Ids
-    state: openmm.State = simulation.context.getState(getPositions=True, getEnergy=True)
     minimisedPdb: str = p.join(simDir, f"{protName}.pdb")
     write_pdb(minimisedPdb, simulation)
 
@@ -449,7 +498,6 @@ def write_pdb(endpointPdb: FilePath, simulation: app.Simulation) -> None:
 
     with open(endpointPdb, 'w') as output:
         app.pdbfile.PDBFile.writeFile(simulation.topology, positions, output, keepIds=True)
-
 
 
 #########################################################################################

@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import argparse
-import shutil
 from pathlib import Path
 from typing import Tuple
 from os import path as p
 import MDAnalysis as mda
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 from jinja2 import Environment, FileSystemLoader
 from MDAnalysis.analysis import align, rms
 from UtilitiesCloset import drMethodsWriter
+from ExaminationRoom import drReportAssets
 from UtilitiesCloset.drCustomClasses import FilePath
 
 
@@ -18,40 +19,6 @@ DEFAULT_RMSD_SELECTION = "name CA"
 DEFAULT_RMSF_SELECTION = "protein and name CA"
 DEFAULT_STRIDE = 1
 REPORT_PLOT_HEIGHT = 780
-REPORT_PLOT_WIDTH = "100%"
-
-
-def _read_text_if_file(file_path: Path) -> str | None:
-    if not file_path.is_file():
-        return None
-    return file_path.read_text(encoding="utf-8", errors="replace")
-
-
-def _wrap_plotly_html_fragment(plot_html: str) -> str:
-    """Wrap a Plotly div/script fragment in a marginless full-size HTML page."""
-    return (
-        "<!DOCTYPE html>\n"
-        "<html><head><meta charset=\"utf-8\">"
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        "<style>"
-        f"html,body{{margin:0;padding:0;width:{REPORT_PLOT_WIDTH};height:{REPORT_PLOT_HEIGHT}px;min-height:{REPORT_PLOT_HEIGHT}px;overflow:hidden;background:#000000;}}"
-        f"#plot-root{{width:{REPORT_PLOT_WIDTH};height:{REPORT_PLOT_HEIGHT}px;min-height:{REPORT_PLOT_HEIGHT}px;}}"
-        f"#plot-root .plotly-graph-div{{width:{REPORT_PLOT_WIDTH}!important;height:{REPORT_PLOT_HEIGHT}px!important;min-height:{REPORT_PLOT_HEIGHT}px!important;}}"
-        "</style></head><body><div id=\"plot-root\">"
-        f"{plot_html}"
-        "</div></body></html>"
-    )
-
-
-def _copy_shared_css(output_dir: Path, css_files: list[str]) -> None:
-    """Copy shared CSS assets next to generated reports so they can be loaded by URL."""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    base_dir = Path(__file__).resolve().parent
-    for css_name in css_files:
-        source_path = base_dir / css_name
-        target_path = output_dir / css_name
-        if source_path.is_file():
-            shutil.copy2(source_path, target_path)
 
 
 def calculate_rmsd(
@@ -77,6 +44,28 @@ def calculate_rmsd(
         rmsd_values = results[:, 0]
 
     return np.column_stack([frame_numbers, times, rmsd_values])
+
+
+def frame_times_ps(sim_dir: Path, n_frames: int) -> np.ndarray | None:
+    """
+    Simulation time (ps) of each trajectory frame.
+
+    drMD writes trajectories with mdtraj's DCDReporter, which stores no timing in the DCD header,
+    so the times MDAnalysis reports (1 AKMA unit = 0.0489 ps per frame) are meaningless.
+    vitals_report.csv is written by a StateDataReporter with the same report interval as the DCD,
+    so it has one row per frame with the true time.
+
+    Returns:
+        np.ndarray | None: One time per frame, or None if vitals_report.csv is missing or does not match
+    """
+    vitals_csv = drReportAssets.find_reporter_file(str(sim_dir), "vitals_report.csv")
+    if vitals_csv is None:
+        return None
+    try:
+        times = pd.read_csv(vitals_csv)["Time (ps)"].to_numpy(dtype=float)
+    except (KeyError, ValueError, pd.errors.ParserError):
+        return None
+    return times if len(times) == n_frames else None
 
 
 def calculate_rmsf(
@@ -111,6 +100,7 @@ def write_output_files(
     rmsd_average_data: np.ndarray,
     rmsf_resids: np.ndarray,
     rmsf_values: np.ndarray,
+    x_label: str = "Time (ps)",
 ) -> None:
     rmsd_row_count = max(rmsd_initial_data.shape[0], rmsd_average_data.shape[0])
     rmsd_combined = np.full((rmsd_row_count, 4), np.nan, dtype=float)
@@ -128,7 +118,7 @@ def write_output_files(
     np.savetxt(
         rmsd_path.with_suffix(".csv"),
         rmsd_combined,
-        header="Frame,Time(ps),RMSD initial(A),RMSD average(A)",
+        header=f"Frame,{x_label.replace(' ', '')},RMSD initial(A),RMSD average(A)",
         fmt=["%.0f", "%.3f", "%.4f", "%.4f"],
         delimiter=",",
     )
@@ -142,7 +132,7 @@ def write_output_files(
     )
 
 
-def build_rmsd_figure(rmsd_data: np.ndarray, title: str, line_color: str) -> go.Figure:
+def build_rmsd_figure(rmsd_data: np.ndarray, title: str, line_color: str, x_label: str = "Time (ps)") -> go.Figure:
     fig = go.Figure()
     if rmsd_data.size:
         fig.add_trace(
@@ -152,13 +142,13 @@ def build_rmsd_figure(rmsd_data: np.ndarray, title: str, line_color: str) -> go.
                 mode="lines",
                 name="RMSD",
                 line=dict(color=line_color, width=2),
-                hovertemplate="Time: %{x:.3f} ps<br>RMSD: %{y:.4f} Å<extra></extra>",
+                hovertemplate=f"{x_label}: %{{x:.3f}}<br>RMSD: %{{y:.4f}} Å<extra></extra>",
             )
         )
     fig.update_layout(
         template="plotly_dark",
         title=title,
-        xaxis_title="Time (ps)",
+        xaxis_title=x_label,
         yaxis_title="RMSD (Å)",
         height=REPORT_PLOT_HEIGHT,
         margin=dict(l=60, r=30, t=60, b=60),
@@ -185,7 +175,7 @@ def build_rmsf_figure(rmsf_resids: np.ndarray, rmsf_values: np.ndarray) -> go.Fi
                 y=rmsf_values,
                 mode="lines+markers",
                 name="RMSF",
-                line=dict(color="#ffe45e", width=2),
+                line=dict(color="#ffe14d", width=2),
                 marker=dict(size=6),
                 hovertemplate="Residue %{x}<br>RMSF: %{y:.4f} Å<extra></extra>",
             )
@@ -225,52 +215,31 @@ def render_rmsd_report(
     rmsf_values: np.ndarray,
     rmsd_path: Path,
     rmsf_path: Path,
+    x_label: str = "Time (ps)",
 ) -> None:
     template_dir = Path(__file__).resolve().parent
     env = Environment(loader=FileSystemLoader(str(template_dir)), autoescape=True)
     template = env.get_template("rmsd_template.html")
 
-    rmsd_initial_plot = build_rmsd_figure(
-        rmsd_initial_data,
-        "RMSD to Initial Structure",
-        "#00ff87",
-    ).to_html(
-        full_html=False,
-        include_plotlyjs="cdn",
-        config={"responsive": True, "displaylogo": False, "scrollZoom": True},
-    )
-    rmsd_average_plot = build_rmsd_figure(
-        rmsd_average_data,
-        "RMSD to Average Structure",
-        "#7ee3ff",
-    ).to_html(
-        full_html=False,
-        include_plotlyjs="cdn",
-        config={"responsive": True, "displaylogo": False, "scrollZoom": True},
-    )
-    rmsf_plot = build_rmsf_figure(rmsf_resids, rmsf_values).to_html(
-        full_html=False,
-        include_plotlyjs="cdn",
-        config={"responsive": True, "displaylogo": False, "scrollZoom": True},
-    )
-
-    rmsd_initial_plot = _wrap_plotly_html_fragment(rmsd_initial_plot)
-    rmsd_average_plot = _wrap_plotly_html_fragment(rmsd_average_plot)
-    rmsf_plot = _wrap_plotly_html_fragment(rmsf_plot)
-
     rmsd_csv = rmsd_path.with_suffix(".csv")
     rmsf_csv = rmsf_path.with_suffix(".csv")
 
     plot_dir = report_path.parent / "00_plotly_plots"
-    plot_dir.mkdir(parents=True, exist_ok=True)
-    _copy_shared_css(report_path.parent, ["report_theme.css"])
+    assets_dir = drReportAssets.assets_dir_for_step(str(report_path.parent))
+    css_href = drReportAssets.copy_report_css(str(report_path.parent))
     rmsd_initial_plot_path = plot_dir / "rmsd_initial_plot.html"
     rmsd_average_plot_path = plot_dir / "rmsd_average_plot.html"
     rmsf_plot_path = plot_dir / "rmsf_plot.html"
 
-    rmsd_initial_plot_path.write_text(rmsd_initial_plot, encoding="utf-8")
-    rmsd_average_plot_path.write_text(rmsd_average_plot, encoding="utf-8")
-    rmsf_plot_path.write_text(rmsf_plot, encoding="utf-8")
+    drReportAssets.write_plotly_figure(
+        build_rmsd_figure(rmsd_initial_data, "RMSD to Initial Structure", "#39ff7a", x_label),
+        str(rmsd_initial_plot_path), assets_dir)
+    drReportAssets.write_plotly_figure(
+        build_rmsd_figure(rmsd_average_data, "RMSD to Average Structure", "#33e6ff", x_label),
+        str(rmsd_average_plot_path), assets_dir)
+    drReportAssets.write_plotly_figure(
+        build_rmsf_figure(rmsf_resids, rmsf_values),
+        str(rmsf_plot_path), assets_dir)
 
     embedded_csv_files = []
     for csv_label, csv_path in (
@@ -282,11 +251,12 @@ def render_rmsd_report(
                 {
                     "label": csv_label,
                     "fileName": csv_path.name,
-                    "href": p.relpath(csv_path, report_path.parent),
+                    "href": Path(p.relpath(csv_path, report_path.parent)).as_posix(),
                 }
             )
 
     context = {
+        "cssHref": css_href,
         "rmsd_data": {
             "systemName": sim_dir.parent.name,
             "stepName": sim_dir.name,
@@ -308,9 +278,9 @@ def render_rmsd_report(
             "rmsfMax": f"{float(np.nanmax(rmsf_values)):.3f}" if rmsf_values.size else "nan",
             "rmsdReport": rmsd_path.name,
             "rmsfReport": rmsf_path.name,
-            "rmsdInitialPlot": p.relpath(rmsd_initial_plot_path, report_path.parent),
-            "rmsdAveragePlot": p.relpath(rmsd_average_plot_path, report_path.parent),
-            "rmsfPlot": p.relpath(rmsf_plot_path, report_path.parent),
+            "rmsdInitialPlot": Path(p.relpath(rmsd_initial_plot_path, report_path.parent)).as_posix(),
+            "rmsdAveragePlot": Path(p.relpath(rmsd_average_plot_path, report_path.parent)).as_posix(),
+            "rmsfPlot": Path(p.relpath(rmsf_plot_path, report_path.parent)).as_posix(),
             "embeddedCsvFiles": embedded_csv_files,
             "trajectoryRows": [
                 {
@@ -354,8 +324,11 @@ def main(simDir: FilePath) -> None:
     output_path = Path(output_dir).expanduser().resolve() if output_dir else sim_dir
     output_path.mkdir(parents=True, exist_ok=True)
 
-    rmsd_path = output_path / "rmsd.dat"
-    rmsf_path = output_path / "rmsf.dat"
+    ## data files live with the other reporters (drCheckup.tidy_up's folder)
+    data_path = output_path / drReportAssets.REPORTERS_DIRNAME
+    data_path.mkdir(parents=True, exist_ok=True)
+    rmsd_path = data_path / "rmsd.dat"
+    rmsf_path = data_path / "rmsf.dat"
     report_path = output_path / "rmsd_report.html"
 
     universe = mda.Universe(str(topology_path), str(trajectory_path))
@@ -369,6 +342,15 @@ def main(simDir: FilePath) -> None:
 
     rmsf_resids, rmsf_values = calculate_rmsf(topology_path, universe, rmsf_selection, stride)
 
+    ## replace MDAnalysis's DCD-header times (meaningless for drMD trajectories) with the real ones
+    times = frame_times_ps(sim_dir, rmsd_initial_data.shape[0])
+    if times is not None:
+        x_label = "Time (ps)"
+    else:
+        times, x_label = rmsd_initial_data[:, 0], "Frame"
+    rmsd_initial_data[:, 1] = times
+    rmsd_average_data[:, 1] = times
+
     write_output_files(
         rmsd_path,
         rmsf_path,
@@ -376,6 +358,7 @@ def main(simDir: FilePath) -> None:
         rmsd_average_data,
         rmsf_resids,
         rmsf_values,
+        x_label,
     )
     render_rmsd_report(
         report_path=report_path,
@@ -391,6 +374,7 @@ def main(simDir: FilePath) -> None:
         rmsf_values=rmsf_values,
         rmsd_path=rmsd_path,
         rmsf_path=rmsf_path,
+        x_label=x_label,
     )
 
 

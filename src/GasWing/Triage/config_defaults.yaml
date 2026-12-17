@@ -13,7 +13,7 @@ miscInfo:
     water: Tip3p
   pH: 7
   chargeMethod: simple
-  charge: 0
+  charge: null   ## null = keep the native charge; 0 = neutral
   firstAidMaxRetries: 10
   writeMyMethodsSection: True
   skipPdbTriage: False

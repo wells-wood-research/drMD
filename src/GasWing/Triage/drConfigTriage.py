@@ -8,19 +8,20 @@ from pathlib import Path
 import multiprocessing as mp
 
 ## drMD LIBRARIES
-from ExaminationRoom import drLogger
 from UtilitiesCloset import drSplash
 
 ## PDB // DATAFRAME UTILS
-from pdbUtils import pdbUtils
 
 ## CLEAN CODE
-from typing import Tuple, Union, List, Dict
+from typing import Tuple, Union
 from os import PathLike
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 
 
 #####################################################################################
+## disorders from the last validate_config call (defaults applied / problems found)
+LAST_CONFIG_DISORDERS: dict = {}
+
 def validate_config(config: dict) -> FilePath:
     """
     Main script for drConfigInspector:
@@ -35,9 +36,6 @@ def validate_config(config: dict) -> FilePath:
 
     # ## set up logging
     topDir: DirectoryPath = os.getcwd()
-    # configTriageLog: FilePath = p.join(topDir,"config_triage.log")
-    # drLogger.setup_logging(configTriageLog)
-    # configTriageLogData.append(f"Checking config file...",True)
 
 
         ## DEFAULTS ###
@@ -64,6 +62,10 @@ def validate_config(config: dict) -> FilePath:
     allInfoOk = miscInfoOk * pathInfoOk * hardwareInfoOk * simulationInfoOk * aftercareInfoOk * ligandInfoOk
 
     ## TODO: write configDisorders to file in all cases
+    ## keep the messages: after a successful triage they describe the defaults drMD applied,
+    ## which drMD.py records in the methods log
+    global LAST_CONFIG_DISORDERS
+    LAST_CONFIG_DISORDERS = configDisorders
     if allInfoOk:
         return config
     else:
@@ -88,6 +90,8 @@ def init_config_defaults(topDir: DirectoryPath) -> dict:
               "protein": "a19SB",
               "water": "Tip3p" },
             "pH": 7,
+            "chargeMethod": "simple",
+            "charge": None,     ## None = keep the native charge
             "firstAidMaxRetries": 10,
             "writeMyMethodsSection": True,
             "skipPdbTriage": False,
@@ -136,7 +140,7 @@ def check_pathInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool
         pathInfoDisorders["inputDir"] = "Automatic Default Used!"
         pathInfoOk = False
     else:
-        inputDirPathProblem = validate_path(f"inputDir", inputDir)
+        inputDirPathProblem = validate_path("inputDir", inputDir)
         if inputDirPathProblem is not None:
             pathInfoDisorders["inputDir"] = inputDirPathProblem
             pathInfoOk = False
@@ -157,8 +161,6 @@ def check_pathInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, bool
             pathInfoDisorders["outputDir"] = None
 
     return config, pathInfoDisorders, pathInfoOk
-
-
 
 
 #####################################################################################
@@ -227,19 +229,25 @@ def check_hardwareInfo(config: dict, configDefaults: dict) -> Tuple[dict, dict, 
         config["hardwareInfo"]["platform"] = configDefaults["hardwareInfo"]["platform"]
         hardwareInfoDisorders["platform"] = "Automatic Default Used!"
     else:
-        if platform not in ["CUDA", "OPENCL", "CPU"]:
-            hardwareInfoDisorders["platform"] = "platform is not 'CUDA', 'OPENCL', or 'CPU'"
+        ## accept any capitalisation, store the spelling OpenMM uses
+        platformNames = {"CUDA": "CUDA", "OPENCL": "OpenCL", "CPU": "CPU"}
+        if not isinstance(platform, str) or platform.upper() not in platformNames:
+            hardwareInfoDisorders["platform"] = "platform is not 'CUDA', 'OpenCL', or 'CPU'"
             haredwareInfoOk = False
         else:
+            config["hardwareInfo"]["platform"] = platformNames[platform.upper()]
             hardwareInfoDisorders["platform"] = None
 
 
     return config, hardwareInfoDisorders, haredwareInfoOk
 
 
-
 #####################################################################################
 def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
+    """
+    Checks miscInfo in config, entry by entry
+    Uses defaults for missing entries (in place) and reports any problems
+    """
     miscInfoOk = True
     miscInfoDisorders = {}
 
@@ -257,6 +265,26 @@ def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
             miscInfoDisorders[argName] = "Automatic Default Used!"
 
         return config, miscInfoDisorders, True
+
+    ## validate each entry in turn
+    for checkMiscInfoEntries in (check_miscInfo_forcefield,
+                                  check_miscInfo_charge,
+                                  check_miscInfo_firstAidMaxRetries,
+                                  check_miscInfo_switches,
+                                  check_miscInfo_trajectorySelections):
+        if not checkMiscInfoEntries(config, configDefaults, miscInfoDisorders):
+            miscInfoOk = False
+
+    return config, miscInfoDisorders, miscInfoOk
+
+
+def check_miscInfo_forcefield(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+    """
+    Validates miscInfo forcefield, filling in and normalising the protein and water forcefield names.
+    Records the result in miscInfoDisorders and returns False if it is invalid
+    """
+    miscInfoOk = True
+    miscInfo = config["miscInfo"]
     ## validate Force Field
     Forcefield = miscInfo.get("forcefield", None)
     if Forcefield is None:
@@ -268,30 +296,68 @@ def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
             miscInfoDisorders["forcefield"] = "Forcefield is not formatted correctly in the config file"
             miscInfoOk = False
         else:
-            miscInfoDisorders["forcefield"] = None   
-    ## validate pH
+            ## accept any capitalisation, store the spelling drForcefield uses
+            acceptedForcefields = {"protein": ["a19SB", "a99SB", "a99SB-ILDN", "a99SB-disp"],
+                                   "water": ["Tip3p", "Tip4p", "OPC"]}
+            forcefieldDisorders = []
+            for ffKey, acceptedNames in acceptedForcefields.items():
+                ffName = Forcefield.get(ffKey, None)
+                if ffName is None:
+                    Forcefield[ffKey] = configDefaults["miscInfo"]["forcefield"][ffKey]
+                    forcefieldDisorders.append(f"No {ffKey} forcefield specified, using default of {Forcefield[ffKey]}")
+                    continue
+                canonicalNames = {name.lower(): name for name in acceptedNames}
+                if not isinstance(ffName, str) or ffName.lower() not in canonicalNames:
+                    forcefieldDisorders.append(f"{ffKey} forcefield must be one of {acceptedNames}")
+                    miscInfoOk = False
+                else:
+                    Forcefield[ffKey] = canonicalNames[ffName.lower()]
+            miscInfoDisorders["forcefield"] = "; ".join(forcefieldDisorders) if forcefieldDisorders else None
+    return miscInfoOk
+
+
+def check_miscInfo_charge(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+    """
+    Validates miscInfo charge (None keeps the native charge) and chargeMethod (simple or dynamic).
+    Records the result in miscInfoDisorders and returns False if it is invalid
+    """
+    miscInfoOk = True
+    miscInfo = config["miscInfo"]
+    ## validate charge
     charge = miscInfo.get("charge", None)
     if charge is None:
         ## use a default value
-        config["miscInfo"]["charge"] = 0       
+        ## None = keep the native charge (0 would mean a neutral target)
+        config["miscInfo"]["charge"] = None
         miscInfoDisorders["charge"] = "No charge specified, using native charge"
     else:
         if not isinstance(charge, (int, float)):
             miscInfoDisorders["charge"] = "Charge must be an int or float"
             miscInfoOk = False
+        else:
+            miscInfoDisorders["charge"] = None
 
-        chargeMethod = miscInfo.get("chargeMethod", None)
+    ## validate chargeMethod
+    chargeMethod = miscInfo.get("chargeMethod", None)
     if chargeMethod is None:
         ## use a default value
         config["miscInfo"]["chargeMethod"] = configDefaults["miscInfo"]["chargeMethod"]
         miscInfoDisorders["chargeMethod"] = "No Charge Method specified, using the simple method"
+    elif not isinstance(chargeMethod, str) or chargeMethod.lower() not in ("simple", "dynamic"):
+        miscInfoDisorders["chargeMethod"] = "Charge Method must be a string, either simple or dynamic"
+        miscInfoOk = False
     else:
-        if not isinstance(chargeMethod, str):
-            miscInfoDisorders["chargeMethod"] = "Charge Method must be a string, either simple or dynamic"
-            miscInfoOk = False
-        else:
-            miscInfoDisorders["chargeMethod"] = None   
+        miscInfoDisorders["chargeMethod"] = None
+    return miscInfoOk
 
+
+def check_miscInfo_firstAidMaxRetries(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+    """
+    Validates miscInfo firstAidMaxRetries (an int >= 0), using the default if missing.
+    Records the result in miscInfoDisorders and returns False if it is invalid
+    """
+    miscInfoOk = True
+    miscInfo = config["miscInfo"]
     ## validate firstAidMaxRetries
     firstAidMaxRetries = miscInfo.get("firstAidMaxRetries", None)
     if firstAidMaxRetries is None:
@@ -308,8 +374,16 @@ def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
                 miscInfoOk = False
             else:
                 miscInfoDisorders["firstAidMaxRetries"] = None
+    return miscInfoOk
 
 
+def check_miscInfo_switches(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+    """
+    Validates the miscInfo skipPdbTriage and writeMyMethodsSection switches (bools).
+    Records the result in miscInfoDisorders and returns False if it is invalid
+    """
+    miscInfoOk = True
+    miscInfo = config["miscInfo"]
     ## validate skipPdbTriage
     skipPdbTriage = miscInfo.get("skipPdbTriage", None)
     if skipPdbTriage is None:
@@ -322,7 +396,7 @@ def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
             miscInfoOk = False
         else:
             miscInfoDisorders["skipPdbTriage"] = None
-    
+
     ## validate writeMyMethodsSection
     writeMyMethodsSection = miscInfo.get("writeMyMethodsSection", None)
     if writeMyMethodsSection is None:
@@ -335,7 +409,16 @@ def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
             miscInfoOk = False
         else:
             miscInfoDisorders["writeMyMethodsSection"] = None
+    return miscInfoOk
 
+
+def check_miscInfo_trajectorySelections(config: dict, configDefaults: dict, miscInfoDisorders: dict) -> bool:
+    """
+    Validates miscInfo trajectorySelections, checking each selection with check_selection.
+    Records the result in miscInfoDisorders and returns False if it is invalid
+    """
+    miscInfoOk = True
+    miscInfo = config["miscInfo"]
     ## validate trajectorySelections
     trajectorySelections = miscInfo.get("trajectorySelections", None)
     if trajectorySelections is None:
@@ -357,8 +440,8 @@ def check_miscInfo(config:dict, configDefaults:dict) -> Tuple[dict,dict,bool]:
                     miscInfoOk = False
                 else:
                     miscInfoDisorders["trajectorySelections"] = None
+    return miscInfoOk
 
-    return config, miscInfoDisorders, miscInfoOk
 
 #####################################################################################
 def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
@@ -371,7 +454,7 @@ def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
     simulationInfo = config.get("simulationInfo", None)
 
 
-    ## check for problems with the simuationInfo dict
+    ## check for problems with the simulationInfo dict
     if simulationInfo is None:
         return config,  "No simulationInfo found", False
     if not isinstance(simulationInfo, list):
@@ -387,21 +470,23 @@ def check_simulationInfo(config: dict) -> Tuple[dict, bool]:
         disorders, stepName, simulationType, sharedOptionsOk, simulationWithDefaults  = check_shared_simulation_options(simulation, disorders)
         simulationInfoOk *= sharedOptionsOk
 
-        ## if we don't have stepName, further checks wont work.
+        ## if we don't have stepName, further checks won't work.
         if stepName is None:
             disorders["stepName"] = "stepName must be specified"
             simulationInfoDisorders[f"Unnamed_step_{str(counter+1)}"] = "stepName must be specified"
-            simulationInfo = False
+            simulationInfoOk = False
             continue
 
 
         allStepsOk = True
-        if simulationWithDefaults["simulationType"] in ["NVT", "NPT"]:
+        ## simulationType has been upper-cased by check_shared_simulation_options
+        ## META steps need the same duration / timestep / logInterval checks as NVT / NPT
+        if simulationWithDefaults["simulationType"] in ["NVT", "NPT", "META"]:
             disorders, mdOptionsOk, simulationWithDefaults  = check_nvt_npt_options(simulationWithDefaults, stepName, disorders)
             allStepsOk *= mdOptionsOk
-        elif simulationWithDefaults["simulationType"] == "META_VAC":
+        if simulationWithDefaults["simulationType"] == "META":
             disorders, metaOptionsOk = check_metadynamics_options(simulationWithDefaults, disorders)
-            allStepsOk *+ metaOptionsOk
+            allStepsOk *= metaOptionsOk
         elif simulationWithDefaults["simulationType"] == "EM":
             disorders, emOptionsOk, simulationWithDefaults = check_em_options(simulationWithDefaults, disorders)
             allStepsOk *= emOptionsOk
@@ -497,8 +582,6 @@ def check_restraintInfo(restraintInfo: dict, disorders: dict) -> Tuple[dict, boo
 
     return disorders, restraintInfofOk
 
-    
-
 
 #####################################################################################
 def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
@@ -528,7 +611,6 @@ def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
     if collateVitalsReports is not None:
         if not isinstance(collateVitalsReports, bool):
             aftercareInfoDisorders["collateVitalsReports"] = "collateVitalsReports must be a boolean"
-            afterCareInfoOk = False
 
     fullReport = aftercareInfo.get("fullReport", True)
     if fullReport is not None:
@@ -537,7 +619,6 @@ def check_aftercareInfo(config: dict) -> Tuple[dict,bool]:
             aftercareInfoOk = False
     
     return aftercareInfoDisorders, aftercareInfoOk
-
 
 
 #####################################################################################
@@ -746,10 +827,6 @@ def check_ligandInfo(config: dict) -> Tuple[dict, bool]:
     return ligandInfoDisorders, ligandInfoOk
 
 
-
-
-
-
 #########################################################################
 def check_restraint_parameters(restraintType: str, parameters: dict) -> None:
 
@@ -814,13 +891,13 @@ def check_selection(selection: dict) -> list:
         return [f"keyword must be a string, not {type(keyword)}"]
     
     if not keyword in ["all", "protein", "ligand", "water", "ions", "custom", "backbone"]:
-        return [f"selection keywords incorrect see README.md for more details"]
+        return ["selection keywords incorrect see README.md for more details"]
     
     ## check custom selection syntax
     if keyword == "custom":
         customSelection = subSelection.get("customSelection", None)
         if customSelection is None:
-            selectionDisorders.append("No customSelction specified in selection")
+            selectionDisorders.append("No customSelection specified in selection")
             return selectionDisorders
         if not isinstance(customSelection, list):
             selectionDisorders.append("customSelection must be a list of selection dictionaries (see README for more details)")
@@ -862,12 +939,61 @@ def check_selection(selection: dict) -> list:
 
 
 #########################################################################
+def check_sms_ccs_info(ccsInfo: dict) -> list:
+    """
+    Checks the optional SMS predictor settings in the ccsInfo of a CCS bias (see Surgery/drMeta.py)
+
+    Args:
+        ccsInfo (dict): The ccsInfo dictionary of a CCS bias
+    Returns:
+        smsDisorders (list): A list of problems found, empty if there are none
+    """
+    smsDisorders = []
+    ## positive numbers
+    for key in ["slope", "hardSphereScale", "dissociationSharpness", "dissociationDistance"]:
+        value = ccsInfo.get(key, None)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0):
+            smsDisorders.append(f"ccsInfo {key} must be a positive number")
+    wallK = ccsInfo.get("wallK", None)
+    if wallK is not None and (isinstance(wallK, bool) or not isinstance(wallK, (int, float)) or wallK < 0):
+        smsDisorders.append("ccsInfo wallK must be a number >= 0")
+    rampFraction = ccsInfo.get("rampFraction", None)
+    if rampFraction is not None and (isinstance(rampFraction, bool) or not isinstance(rampFraction, (int, float))
+                                     or not 0 <= rampFraction <= 1):
+        smsDisorders.append("ccsInfo rampFraction must be a number between 0 and 1")
+    ## on-the-fly slope refitting
+    adaptiveSlope = ccsInfo.get("adaptiveSlope", None)
+    if adaptiveSlope is not None and not isinstance(adaptiveSlope, bool):
+        smsDisorders.append("ccsInfo adaptiveSlope must be True or False")
+    adaptiveMinSamples = ccsInfo.get("adaptiveMinSamples", None)
+    if adaptiveMinSamples is not None and (isinstance(adaptiveMinSamples, bool) or not isinstance(adaptiveMinSamples, int)
+                                           or adaptiveMinSamples < 2):
+        smsDisorders.append("ccsInfo adaptiveMinSamples must be a whole number >= 2")
+    ## calibration structures
+    calibrationPdbs = ccsInfo.get("calibrationPdbs", None)
+    if calibrationPdbs is not None:
+        if not isinstance(calibrationPdbs, list) or not all(isinstance(pdb, str) for pdb in calibrationPdbs):
+            smsDisorders.append("ccsInfo calibrationPdbs must be a list of PDB file paths")
+        else:
+            for pdb in calibrationPdbs:
+                if not p.isfile(pdb):
+                    smsDisorders.append(f"ccsInfo calibrationPdbs: file not found: {pdb}")
+    ## dissociation-aware predictor: two fragment selections
+    fragments = ccsInfo.get("fragments", None)
+    if fragments is not None:
+        if not isinstance(fragments, list) or len(fragments) != 2 or not all(isinstance(fragment, dict) for fragment in fragments):
+            smsDisorders.append("ccsInfo fragments must be a list of two selections")
+        else:
+            for fragment in fragments:
+                smsDisorders.extend(check_selection({"selection": fragment}))
+    return smsDisorders
+#########################################################################################################
 def check_metadynamics_options(simulation: dict, disorders: dict) -> Tuple[dict,bool]:
     metaOptionsOk = True
     ## check metaDynamicsInfo
     metaDynamicsInfo = simulation.get("metaDynamicsInfo", None)
     if metaDynamicsInfo is None:
-        disorders["metaDynamicsInfo"] = "No metadynamicsInfo found in step with simluationType of META"
+        disorders["metaDynamicsInfo"] = "No metadynamicsInfo found in step with simulationType of META"
         return disorders, False
     if not isinstance(metaDynamicsInfo, dict):
         disorders["metaDynamicsInfo"] = "metaDynamicsInfo must be a dictionary"
@@ -923,67 +1049,81 @@ def check_metadynamics_options(simulation: dict, disorders: dict) -> Tuple[dict,
         else:
             ## check through each bias
             disorders["metaDynamicsInfo"]["biases"] = {}
+            ## must match the biasVar options handled in Surgery/drMeta.py
+            allowedBiasVars = ["RMSD", "TORSION", "DISTANCE", "ANGLE", "RG", "COORDINATION", "CCS"]
             for biasCount, bias in enumerate(biases):
-                disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"] = []
+                biasDisorders = []
+                disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"] = biasDisorders
                 ## make sure bias is a dictionary
                 if not isinstance(bias, dict):
-                    disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("biases must be a list of biases (check README for more details)")
+                    biasDisorders.append("biases must be a list of biases (check README for more details)")
                     metaOptionsOk = False
+                    continue
                 ## check for biasVar entry in bias
                 biasVar = bias.get("biasVar", None)
                 if biasVar is None:
-                    disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("No biasVar specified in bias")
+                    biasDisorders.append("No biasVar specified in bias")
                     metaOptionsOk = False
-                ## make sure biasVar is a string with an allowed value
-                else:
-                    if not isinstance(biasVar, str):
-                        disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("biasVar must be 'rmsd', 'torsion', 'distance', or 'angle'")
-                        metaOptionsOk = False
-                    elif not biasVar.lower() in ["rmsd", "torsion", "distance", "angle"]:
-                        disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("biasVar must be 'rmsd', 'torsion', 'distance', or 'angle'")
-                        metaOptionsOk = False
-                ## check for minValue in bias
-                minValue = bias.get("minValue", None)
-                if minValue is None:
-                    disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("No minValue specified in bias")
+                ## make sure biasVar is a string with an allowed value (any capitalisation)
+                elif not isinstance(biasVar, str) or biasVar.upper() not in allowedBiasVars:
+                    biasDisorders.append(f"biasVar must be one of {allowedBiasVars}")
                     metaOptionsOk = False
-                else:
-                    if not isinstance(minValue, (int, float)):
-                        disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("minValue must be a number")
+                isCcsBias = isinstance(biasVar, str) and biasVar.upper() == "CCS"
+                ## which of minValue / maxValue / biasWidth are required
+                ## (CCS biases have defaults: SMS / RG proxies for all three, CN proxy for minValue / maxValue)
+                requiredValues = ["minValue", "maxValue", "biasWidth"]
+                if isCcsBias:
+                    proxy = bias.get("proxy", "SMS")
+                    if not isinstance(proxy, str) or proxy.upper() not in ["SMS", "RG", "CN"]:
+                        biasDisorders.append("proxy must be 'SMS', 'RG' or 'CN' for a CCS bias")
                         metaOptionsOk = False
-                ## check for maxValue in bias
-                maxValue = bias.get("maxValue", None)
-                if maxValue is None:
-                    disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("No maxValue specified in bias")
-                    metaOptionsOk = False
-                else:
-                    if not isinstance(maxValue, (int, float)):
-                        disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("maxValue must be a number")
+                        requiredValues = []
+                    else:
+                        requiredValues = [] if proxy.upper() in ["SMS", "RG"] else ["biasWidth"]
+                    ## check ccsInfo
+                    ccsInfo = bias.get("ccsInfo", None)
+                    if not isinstance(ccsInfo, dict):
+                        biasDisorders.append("CCS bias needs a ccsInfo dictionary containing ccsRange or targetCCS")
                         metaOptionsOk = False
-                ## check for bias in bias
-                biasWidth = bias.get("biasWidth", None)
-                if biasWidth is None:
-                    disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("No biasWidth specified in bias")
-                    metaOptionsOk = False
-                else:
-                    if not isinstance(biasWidth, (int, float)):
-                        disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("biasWidth must be a number")
+                    elif ccsInfo.get("ccsRange", None) is not None:
+                        ccsRange = ccsInfo["ccsRange"]
+                        if not isinstance(ccsRange, list) or len(ccsRange) != 2 or not all(isinstance(val, (int, float)) for val in ccsRange):
+                            biasDisorders.append("ccsRange must be a list of two numbers")
+                            metaOptionsOk = False
+                    elif not isinstance(ccsInfo.get("targetCCS", None), (int, float)):
+                        biasDisorders.append("ccsInfo must contain ccsRange (list of two numbers) or targetCCS (number)")
+                        metaOptionsOk = False
+                    ## check the optional SMS predictor settings
+                    if isinstance(ccsInfo, dict):
+                        smsDisorders = check_sms_ccs_info(ccsInfo)
+                        if len(smsDisorders) > 0:
+                            biasDisorders.extend(smsDisorders)
+                            metaOptionsOk = False
+                ## check minValue, maxValue and biasWidth
+                for valueName in ["minValue", "maxValue", "biasWidth"]:
+                    value = bias.get(valueName, None)
+                    if value is None:
+                        if valueName in requiredValues:
+                            biasDisorders.append(f"No {valueName} specified in bias")
+                            metaOptionsOk = False
+                    elif not isinstance(value, (int, float)):
+                        biasDisorders.append(f"{valueName} must be a number")
                         metaOptionsOk = False
                 ## check fir biasSelection in bias
                 biasSelection = bias.get("selection", None)
                 if biasSelection is None:
-                    disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("No selection specified in bias")
+                    biasDisorders.append("No selection specified in bias")
                     metaOptionsOk = False
                 else:
                     ## make sure selection is a dictionary
                     if not isinstance(biasSelection, dict):
-                        disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].append("selection must be a dictionary")
+                        biasDisorders.append("selection must be a dictionary")
                         metaOptionsOk = False
                     else:
                         ## check selection is correctly formatted
                         selectionDisorders = check_selection({"selection": biasSelection})
                         if len(selectionDisorders) > 0:
-                            disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"].extend(selectionDisorders)
+                            biasDisorders.extend(selectionDisorders)
                             metaOptionsOk = False
                 if len(disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"]) == 0:
                     disorders["metaDynamicsInfo"]["biases"][f"bias_{biasCount}"] = None
@@ -1096,48 +1236,55 @@ def check_shared_simulation_options(simulation: dict, disorders: dict) -> Tuple[
     if simulationType is None:
         simulation["simulationType"] = "NPT"
         disorders["simulationType"] = "No simulationType specified in simulation, using NPT as default"
-    elif not simulationType.upper() in ["EM", "NVT", "NPT", "META"]:
+    elif not isinstance(simulationType, str) or not simulationType.upper() in ["EM", "NVT", "NPT", "META"]:
         disorders["simulationType"] = "simulationType in simulation must be one of the following: 'EM', 'NVT', 'NPT', 'META'"
         sharedOptionsOk = False
     else:
+        ## store upper case so later "== 'EM'" style checks work
+        simulation["simulationType"] = simulationType.upper()
+        simulationType = simulation["simulationType"]
         disorders["simulationType"] = None
-    ## check for either temperature or temparatureRange in simulation
+    ## check for either temperature or temperatureRange in simulation
     temperature = simulation.get("temperature", None)
     tempRange = simulation.get("temperatureRange", None)
     ## check for both temperature and tempRange (this is not allowed!)
-    if temperature and tempRange:
+    ## (use "is None" so that a temperature of 0 is not replaced by the default)
+    if temperature is not None and tempRange is not None:
         disorders["temperature"] = "Cannot specify both temperature and temperatureRange in simulation"
         sharedOptionsOk = False
     ## check for neither temperature or tempRange
     ## Use a default value of 300 K
-    elif not temperature and not tempRange:
+    elif temperature is None and tempRange is None:
         simulation["temperature"] = 300
         disorders["temperature"] = "No temperature or temperatureRange specified in simulation, using 300 K as default"
     ## check temperature
-    elif temperature:
-        if not isinstance(temperature, int):
+    elif temperature is not None:
+        if not isinstance(temperature, int) or isinstance(temperature, bool):
             disorders["temperature"] = "Temperature in simulation must be an int"
             sharedOptionsOk = False
-        if temperature < 0:
+        elif temperature < 0:
             disorders["temperature"] = "Temperature in simulation must be a positive int"
             sharedOptionsOk = False
         else:
             disorders["temperature"] = None
     ## check tempRange
-    elif tempRange:
+    else:
+        ## drSim uses temperature if the key exists, so drop an empty "temperature:" entry
+        simulation.pop("temperature", None)
         if not isinstance(tempRange, list):
             disorders["tempRange"] = "TemperatureRange in simulation must be a list of ints"
             sharedOptionsOk = False
-        if len(tempRange) == 0:
+        elif len(tempRange) == 0:
             disorders["tempRange"] = "TemperatureRange in simulation must be a list of at least one int"
             sharedOptionsOk = False
-        for temp in tempRange:
-            if not isinstance(temp, int):
-                disorders["tempRange"] = "TemperatureRange in simulation must be a list of ints"
-                sharedOptionsOk = False
-            if temp < 0:
-                disorders["tempRange"] = "TemperatureRange in simulation must be a list of positive ints"
-                sharedOptionsOk = False
+        else:
+            for temp in tempRange:
+                if not isinstance(temp, int) or isinstance(temp, bool):
+                    disorders["tempRange"] = "TemperatureRange in simulation must be a list of ints"
+                    sharedOptionsOk = False
+                elif temp < 0:
+                    disorders["tempRange"] = "TemperatureRange in simulation must be a list of positive ints"
+                    sharedOptionsOk = False
 
     return disorders, stepName, simulationType, sharedOptionsOk, simulation
 
@@ -1164,7 +1311,7 @@ def get_config_input_arg() -> FilePath:
     """
     # create an argpass parser, read config file,
     parser = argpass.ArgumentParser()
-    parser.add_argument(f"--config")
+    parser.add_argument("--config")
     args = parser.parse_args()
 
     configFile: FilePath = args.config
@@ -1177,7 +1324,7 @@ def read_input_yaml(configFile: FilePath) -> dict:
     Reads YAML file into a dict
 
     Args:
-    - configFile (str): Path to the YAML configuration file.
+        configFile (FilePath): Path to the YAML configuration file.
 
     Returns:
     - config (dict): Parsed YAML content as a dictionary.
@@ -1229,7 +1376,7 @@ def read_config(configYaml: str) -> dict:
     except FileNotFoundError:
         raise FileNotFoundError(f"config file {configYaml} not found")
     except yaml.YAMLError as exc:
-        raise yaml.YAMLError(f"Error parsing YAML file:", exc)
+        raise yaml.YAMLError("Error parsing YAML file:", exc)
 
     return config
 

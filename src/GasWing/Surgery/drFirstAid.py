@@ -11,23 +11,22 @@ import  openmm.unit  as unit
 
 ## drMD LIBRARIES
 from Surgery import drSim
-from UtilitiesCloset import drSplash, drSplicer
+from UtilitiesCloset import drSplash, drSplicer, drMethodsWriter
 from ExaminationRoom import drLogger
 
 ## CLEAN CODE
-from typing import Tuple, Union, Dict, List, Any
+from typing import Tuple, Union, Dict, List
 from os import PathLike
 
 
-#######################################################################
+#########################################################################################################################
 def firstAid_handler():
     """
     A decorator that handles firstAid retries.
 
-    Implementation in drSim.py:
-        @drTriage.firstAid_handler(drTriage.run_firstAid_simulation, maxRetries=5)
-        def run_molecular_dynamics(prmtop: str, inpcrd: str, sim: dict, saveFile: str, outDir: str, platform: openmm.Platform, refPdb: str) -> str:
-        
+    Applied in drOperator.py to every simulation step except energy minimisation:
+        simulationFunction = drFirstAid.firstAid_handler()(simulationFunction)
+
     How it works:
 
         1. Run the target simulation function
@@ -35,107 +34,64 @@ def firstAid_handler():
 
         2. If the simulation fails giving a ValueError or OpenMMException:
 
-            a) Work out how long the simulation took before it crashed
+            a) Rename the output files in the failed simulation directory to the next free _partial_<N> number
 
-            b) Rename the output files in the failed simulation directory
+            b) Find the checkpoint file of the failed simulation and work out how many steps ran before it crashed
 
-            c) Find the checkpoint file of the failed simulation        
+            c) Run an energy minimisation and a short NpT simulation, starting from the exploded checkpoint
 
-            d) Run an energy minimisation step, starting with the geometry in the exploded checkpoint file
+            d) Reduce the target simulation's number of steps by the steps from b)
+               (not needed if firstAid failed and the checkpoint itself is used, as it keeps its step count)
 
-            e) Reset arguments for the target simulation function 
+            e) Run the target simulation function again, starting from the output of c)
 
-            f) adjust the target simulation number of steps parameter based on the output os step a)
-
-            f) Run the target simulation function using the output geometry from step d)
-
-        3. Step 2 will continue until either the target simulation succeeds or the max number of retries is reached
-
-    Args:
-        firstAid_function (callable): The function to be decorated.   
-        maxRetries (int, optional): The maximum number of retries. Defaults to 10.
+        3. Step 2 repeats until the target simulation succeeds or config["miscInfo"]["firstAidMaxRetries"] retries have been used
 
     Returns:
-        None
+        decorator (function): The decorator to apply to a simulation function
     """
-    ## set up decorator and wrapper for our simulation function
-    def decorator(simulationFunction):
-        @wraps(simulationFunction)
-        def wrapper(*args, **kwargs):
-            ## initialise a retry counter
-            retries: int = 0
-            ## keep running firstAid simulations until max retries is reached or the simulation succeeds
-            maxRetries: int = kwargs["config"]["miscInfo"]["firstAidMaxRetries"]
-            if maxRetries == 0:
-                return
-            while retries < maxRetries:
-                ## try to run the simulation - if this runs without errors, the rest of this function is skipped
-                try:
-                    saveFile: Union[PathLike, str] = simulationFunction(*args, **kwargs)
-                    ## in this case, some firstAid steps have been run
-                    if retries > 0:
-                        ## let user know whats going on
-                        drLogger.log_info(f"Success after {retries} tries.", True)
-                        ## merge partial reports and trajectories
-                        runOutDir: Union[PathLike, str] = kwargs["outDir"]
-                        simDir: Union[PathLike, str] = p.join(runOutDir, kwargs["sim"]["stepName"])
-                        drSplicer.merge_partial_outputs(simDir=simDir,
-                                                         pdbFile=kwargs["refPdb"],
-                                                           simInfo=kwargs["sim"],
-                                                            config = kwargs["config"])
-                    ## return the saveFile (XML) of the simulation to be used by subsequent simulations
-                    return saveFile
-                ## if our simulation crashes due to a numerical error or an OpenMM exception
-                ## run firstAid protocol to try and recover
-                except (OpenMMException, ValueError) as errorOpenMM:
-                    saveFile, retries = run_first_aid_protocol(retries, maxRetries, *args, **kwargs)
-                except Exception as error:
-                    drLogger.log_info(f"Unexpected Error for {kwargs['sim']['stepName']}:\n{error}", True, True)
-                    raise error
-            else:
-                ## If we have got here, the firstAid has failed
-                ## let user know and merge output reporters and trajectories
-                drLogger.log_info(f"Max retries reached. Stopping.", True, True)
-                drSplash.print_first_aid_failed("Particle coordinate NaN")
-                raise OpenMMException
-        return wrapper
-    return decorator
-
-#########################################################################################################################
-def firstAid_handler():
     def decorator(simulationFunction):
         @wraps(simulationFunction)
         def wrapper(*args, **kwargs):
             retries: int = 0
             maxRetries: int = kwargs["config"]["miscInfo"].get("firstAidMaxRetries", 10)
             lastError = None
-            while retries < maxRetries:
+            ## the first attempt plus up to maxRetries firstAid retries
+            while True:
                 try:
                     saveFile: Union[str, PathLike] = simulationFunction(*args, **kwargs)
                     if retries > 0:
                         drLogger.log_info(f"Success after {retries} tries.", True)
                         runOutDir: Union[str, PathLike] = kwargs["outDir"]
                         simDir: Union[str, PathLike] = p.join(runOutDir, kwargs["sim"]["stepName"])
-                        drSplicer.merge_partial_outputs(simDir=simDir,
-                                                        pdbFile=kwargs["refPdb"],
-                                                        simInfo=kwargs["sim"],
-                                                        config=kwargs["config"])
+                        ## check_up_handler normally merges the partial outputs already;
+                        ## merging again with nothing left to merge would raise a ValueError and trigger another firstAid attempt
+                        leftoverPartials = [file for file in os.listdir(simDir) if "_partial_" in file and file.endswith(".dcd")]
+                        if leftoverPartials:
+                            drSplicer.merge_partial_outputs(simDir=simDir,
+                                                            pdbFile=kwargs["refPdb"],
+                                                            simInfo=kwargs["sim"],
+                                                            config=kwargs["config"])
                     return saveFile
                 except (OpenMMException, ValueError) as errorOpenMM:
                     lastError = errorOpenMM
+                    if retries >= maxRetries:
+                        break
+                    ## run_first_aid_protocol increments retries
                     saveFile, retries = run_first_aid_protocol(retries, maxRetries, *args, **kwargs)
+                    ## resume from the rescued state, not from the step's original saveFile
+                    kwargs["saveFile"] = saveFile
                 except Exception as error:
                     drLogger.log_info(f"Unexpected Error for {kwargs['sim']['stepName']}:\n{error}", True, True)
                     raise error
-                retries += 1
             
             # If max retries are reached, raise the last caught OpenMMException or ValueError
-            drLogger.log_info(f"Max retries reached. Stopping.", True, True)
+            drLogger.log_info("Max retries reached. Stopping.", True, True)
             drSplash.print_first_aid_failed("Particle coordinate NaN")
             if lastError:
                 raise lastError
             else:
-                raise "Unknown Error"
+                raise OpenMMException("firstAid failed with an unknown error")
 
         return wrapper
     return decorator
@@ -154,7 +110,7 @@ def run_first_aid_protocol(retries: int, maxRetries: int, *args, **kwargs):
     runOutDir: Union[PathLike, str] = kwargs["outDir"]
     simDir: Union[PathLike, str] = p.join(runOutDir, kwargs["sim"]["stepName"])
     ## look for checkpoint file of exploded simulation
-    ## if none found, simulatoin has exploded on first step, try simulation again
+    ## if none found, simulation has exploded on first step, try simulation again
     firstAidDir, explodedCheckpoint = pre_firstAid_processing(simDir, retries)
     ## if no checkpoint file is found, simulation has exploded on first step
     ## in this case, reload from the original saveFile from the preceding run
@@ -163,13 +119,28 @@ def run_first_aid_protocol(retries: int, maxRetries: int, *args, **kwargs):
 
     ## get current timestep of simulation
     currentNsteps: int = get_nsteps_at_crash(explodedCheckpoint, kwargs["prmtop"])
+    ## record the rescue in the methods log
+    drMethodsWriter.add_decision_to_log(
+        "simulation",
+        f"The simulation crashed at step {currentNsteps}; first aid attempt {retries} of {maxRetries} ran an energy "
+        f"minimisation (firstAid_step_EM_{retries}) and a short low-temperature NpT simulation "
+        f"(firstAid_step_NpT_{retries}) before the step was resumed.",
+        madeBy="drMD",
+        subject=f"{p.basename(str(runOutDir))} / {kwargs['sim']['stepName']}",
+    )
     ## prepare arguments for firstAid simulation
     kwargs: Dict = prepare_arguments_for_firstAid(kwargs, firstAidDir, explodedCheckpoint, retries)
     ## run firstAid simulation using modified keyword arguments
+    ## if it fails, fall back to resuming from where the simulation crashed
+    saveFile: Union[PathLike, str] = explodedCheckpoint
     try:
-        saveFile: Union[PathLike, str] = run_energy_minimisation_then_npt(*args, **kwargs)
+        saveFile = run_energy_minimisation_then_npt(*args, **kwargs)
     except Exception as e:
         drLogger.log_info(e, True,True)
+    ## a firstAid XML restarts the step count at zero, so the resumed simulation is shortened by the steps already run;
+    ## a checkpoint keeps its step count, and run_molecular_dynamics skips those steps itself
+    if p.splitext(str(saveFile))[1] == ".chk":
+        currentNsteps = 0
     ## reset keyword arguments so simulation can be resumed
     reset_keyword_arguments(kwargs, runOutDir, currentNsteps)
 
@@ -210,6 +181,8 @@ def reset_keyword_arguments(kwargs: dict, outDir: Union[PathLike, str], currentN
 
     Args:
         kwargs (dict): The keyword arguments
+        outDir (Union[PathLike, str]): The original output directory to restore in kwargs
+        currentNsteps (int): The number of steps completed before the crash, subtracted from kwargs["sim"]["nSteps"]
     
     """
     ## reset outDir to the original output directory
@@ -227,7 +200,7 @@ def prepare_arguments_for_firstAid(kwargs: dict,
                                     explodedCheckpoint: Union[PathLike, str],
                                       retries: int) -> dict:
     """
-    Before running the firstAid energy minimisation, we neeed to modify the keyword arguments 
+    Before running the firstAid energy minimisation, we need to modify the keyword arguments 
 
     Args:
         kwargs (dict): The keyword arguments
@@ -240,9 +213,9 @@ def prepare_arguments_for_firstAid(kwargs: dict,
     """
     ## set outDir to the firstAid directory, within the simulation directory
     kwargs["outDir"] = firstAidDir
-    ## chage the saveFile to the checkpint of the crashed simulation 
+    ## charge the saveFile to the checkpoint of the crashed simulation 
     kwargs["saveFile"] = explodedCheckpoint
-    ## pass firstAidTries argumet to the firstAid function
+    ## pass firstAidTries argument to the firstAid function
     kwargs["firstAidTries"] = retries
 
     return kwargs
@@ -271,16 +244,16 @@ def pre_firstAid_processing(simDir: Union[PathLike, str],
     os.makedirs(firstAidDir, exist_ok=True)
 
     ## rename output files in exploded directory
-    rename_output_files(simDir, retries)
+    partialNumber: int = rename_output_files(simDir, retries)
 
     ## find renamed checkpoint
-    explodedCheckpoint = p.join(simDir, f"checkpoint_partial_{str(retries)}.chk")
+    explodedCheckpoint = p.join(simDir, f"checkpoint_partial_{str(partialNumber)}.chk")
     if not p.isfile(explodedCheckpoint):
         explodedCheckpoint = None
     return firstAidDir, explodedCheckpoint
 #######################################################################
 
-def rename_output_files(outDir: Union[PathLike, str], retries: int) -> None:
+def rename_output_files(outDir: Union[PathLike, str], retries: int) -> int:
     """
     Renames reporter .csv and trajectory .dcd files in the output directory
     such that they have _partial_[retries].csv and _partial_[retries].dcd suffixes
@@ -291,8 +264,16 @@ def rename_output_files(outDir: Union[PathLike, str], retries: int) -> None:
         retries (int): The number of retries
 
     Returns:
-        None
+        int: The partial number used. This is the next free one, so partial files left by
+             an earlier resume or firstAid attempt are not overwritten
     """
+    ## pick a partial number that has not been used yet
+    usedNumbers: List[int] = [0, retries - 1]
+    for file in os.listdir(outDir):
+        stem = p.splitext(file)[0]
+        if "_partial_" in stem and stem.rsplit("_partial_", 1)[1].isdigit():
+            usedNumbers.append(int(stem.rsplit("_partial_", 1)[1]))
+    partialNumber: int = max(usedNumbers) + 1
     ## look for reporter.csv and trajectory.dcd files
     extensions: List[str] = [".dcd", ".csv", ".chk"]
     for file in os.listdir(outDir):
@@ -303,7 +284,8 @@ def rename_output_files(outDir: Union[PathLike, str], retries: int) -> None:
         ## rename files
         if p.splitext(file)[1] in extensions:
             os.rename(p.join(outDir, file),
-                       p.join(outDir,f"{p.splitext(file)[0]}_partial_{str(retries)}{p.splitext(file)[1]}"))
+                       p.join(outDir,f"{p.splitext(file)[0]}_partial_{str(partialNumber)}{p.splitext(file)[1]}"))
+    return partialNumber
 #######################################################################
 def run_firstAid_energy_minimisation(prmtop: str,
                                       inpcrd: str,
@@ -313,7 +295,7 @@ def run_firstAid_energy_minimisation(prmtop: str,
                                               platform: openmm.Platform,
                                                 refPdb: str,
                                                   firstAidTries: int,
-                                                    config: dict) -> None:
+                                                    config: dict) -> str:
     """
     Run a firstAid simulation
 
@@ -322,9 +304,11 @@ def run_firstAid_energy_minimisation(prmtop: str,
         inpcrd (str): The path to the coordinates file.
         sim (dict): The simulation parameters.
         saveFile (str): The path to the checkpoint or XML file.
-        simDir (str): The path to the simulation directory.
+        outDir (str): The output directory in which the firstAid EM step directory is created.
         platform (openmm.Platform): The simulation platform.
         refPdb (str): The path to the reference PDB file.
+        firstAidTries (int): The current firstAid attempt number, used in the step name.
+        config (dict): The per-system configuration dictionary.
 
     Returns:
         str: The path to the XML file containing the final state of the simulation.
@@ -335,7 +319,7 @@ def run_firstAid_energy_minimisation(prmtop: str,
     """
     firstAidSimInfo =  {
         "stepName" : f"firstAid_step_EM_{firstAidTries}",
-        "simulationType": "NPT",
+        "simulationType": "EM",
         "duration" : "10 ps",
         "timestep" : "0.5 ps",
         "temperature" : 300,
@@ -355,7 +339,7 @@ def run_firstAid_energy_minimisation(prmtop: str,
                                                       config= config)
     return firstAidSaveFile
 #######################################################################
-def run_firstAid_npt_simulation(prmtop: str, inpcrd: str, sim: dict, saveFile: str, outDir: str, platform: openmm.Platform, refPdb: str, firstAidTries: int, config: dict) -> None:
+def run_firstAid_npt_simulation(prmtop: str, inpcrd: str, sim: dict, saveFile: str, outDir: str, platform: openmm.Platform, refPdb: str, firstAidTries: int, config: dict) -> str:
 
     firstAidSimInfo =  {
         "stepName" : f"firstAid_step_NpT_{firstAidTries}",
@@ -396,7 +380,7 @@ def run_energy_minimisation_then_npt(prmtop: str, inpcrd: str, sim: dict, saveFi
                                                                                         firstAidTries=firstAidTries,
                                                                                           config=config)
     ## if em step fails, just run npt
-    except Exception as e:
+    except Exception:
         emFailed = True
     if emFailed:
         firstAidSaveFile_energyMinimisation  = saveFile
@@ -412,7 +396,7 @@ def run_energy_minimisation_then_npt(prmtop: str, inpcrd: str, sim: dict, saveFi
                                                                               firstAidTries=firstAidTries,
                                                                                 config=config)
     ## if npt step fails, return em savefile
-    except Exception as e:
+    except Exception:
         nptFailed = True
                
     ## depending on what step worked, return appropriate savefile

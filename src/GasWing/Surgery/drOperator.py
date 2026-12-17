@@ -1,8 +1,6 @@
 ## BASIC PYTHON LIBRARIES
 import os
 from os import path as p
-from shutil import rmtree
-import yaml
 ## OPENMM LIBRARIES
 import openmm.app as app
 import openmm as openmm
@@ -13,7 +11,6 @@ from Triage import drConfigTriage
 from ExaminationRoom import drLogger
 
 ## PDB // DATAFRAME UTILS
-from pdbUtils import pdbUtils
 
 ##  CLEAN CODE
 from typing import Dict, Callable
@@ -88,8 +85,8 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
             saveFile = foundSaveFile
 
         # Skip or resume simulation
+        stepName: str = sim["stepName"]
         if skipResumeSim == "skip":
-            stepName: str = sim["stepName"]
             drLogger.log_info(f"Skipping {stepName} for run: {protName}", True)
             continue
 
@@ -123,22 +120,33 @@ def run_simulation(config: dict, outDir: str, inputCoords: str, amberParams: str
 def choose_platform(config: Dict) -> openmm.Platform:
     # Set up platform
     usePlatform: str = config["hardwareInfo"]["platform"]
-    if usePlatform == "CUDA":
-        platform=openmm.Platform.getPlatformByName("CUDA")
-    elif usePlatform == "OpenCL":
-        platform=openmm.Platform.getPlatformByName("OpenCL")
-    elif usePlatform == "CPU":
-        platform=openmm.Platform.getPlatformByName("CPU")
+    ## match case-insensitively, but use OpenMM's own spelling of the platform name
+    platformNames: Dict[str, str] = {"CUDA": "CUDA", "OPENCL": "OpenCL", "CPU": "CPU"}
+    platformName = platformNames.get(str(usePlatform).strip().upper())
+    if platformName is None:
+        raise ValueError(f"hardwareInfo platform must be one of CUDA, OpenCL or CPU, not '{usePlatform}'")
+    platform = openmm.Platform.getPlatformByName(platformName)
 
     return platform
+###########################################################################################
+def next_partial_number(simDir: DirectoryPath) -> int:
+    """
+    Returns one more than the highest N among the "<name>_partial_<N>.<ext>" files in simDir (1 if there are none)
+    """
+    numbers = [0]
+    for file in os.listdir(simDir):
+        stem = p.splitext(file)[0]
+        if "_partial_" in stem and stem.rsplit("_partial_", 1)[1].isdigit():
+            numbers.append(int(stem.rsplit("_partial_", 1)[1]))
+    return max(numbers) + 1
 ###########################################################################################
 def rename_out_files(simDir: DirectoryPath) -> None:
     progressReportCsv = p.join(simDir, "progress_report.csv")
     vitalsReportCsv = p.join(simDir, "vitals_report.csv")
     trajectoryDcd = p.join(simDir, "trajectory.dcd")
 
-    allTrajectoryDcds = [p.join(simDir, file) for file in os.listdir(simDir) if file.endswith(".dcd")]
-    resumeNumber = len(allTrajectoryDcds)
+    ## use the next free partial number so earlier partial outputs (from resumes or firstAid) are never overwritten
+    resumeNumber = next_partial_number(simDir)
 
     if p.isfile(progressReportCsv):
         os.rename(progressReportCsv, p.join(simDir, f"progress_report_partial_{str(resumeNumber)}.csv"))
@@ -189,8 +197,8 @@ def skip_resume_or_simulate(simDir: str, simulations: list, i: int, outDir: str)
             return "simulate", None
 
         previousSimName = simulations[i-1]["stepName"]
-        previousSimDir = p.join(outDir, previousSimName) if i > 0 else False
-        saveXml = p.join(previousSimDir, f"{previousSimName}.xml") if previousSimDir else False
+        previousSimDir = p.join(outDir, previousSimName)
+        saveXml = p.join(previousSimDir, f"{previousSimName}.xml")
         return "simulate", saveXml
     
     ## if the simDir already exists:
@@ -207,9 +215,12 @@ def skip_resume_or_simulate(simDir: str, simulations: list, i: int, outDir: str)
             return "resume", saveChk
         else:
             # rmtree(simDir)
+            ## first step: nothing to load, start from the input coordinates
+            if i == 0:
+                return "simulate", None
             previousSimName = simulations[i-1]["stepName"]
-            previousSimDir = p.join(outDir, previousSimName) if i > 0 else False
-            saveXml = p.join(previousSimDir, f"{previousSimName}.xml") if previousSimDir else False
+            previousSimDir = p.join(outDir, previousSimName)
+            saveXml = p.join(previousSimDir, f"{previousSimName}.xml")
             return "simulate", saveXml
 
 

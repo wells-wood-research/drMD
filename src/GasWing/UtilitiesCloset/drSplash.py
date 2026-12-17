@@ -3,7 +3,7 @@ from subprocess import run
 import textwrap
 from os import path as p
 ##  CLEAN CODE
-from typing import Optional, Union, List
+from typing import Union, List
 
 from UtilitiesCloset import drListInitiator
 ###########################################################################################
@@ -46,16 +46,14 @@ d::::::ddddd::::::ddr:::::r            M::::::M               M::::::MDDD:::::DD
     +resetTextColor)
 ###########################################################################################
 def print_botched(simulationReport: List[Union[None, dict]]) -> None:
-    greenText = "\033[32m"
     redText = "\033[31m"
     orangeText = "\033[38;5;172m"
     yellowText = "\033[33m"
     resetTextColor = "\033[0m"
     tealColor = "\033[38;5;37m" 
 
-    # run(["clear"])
     print(redText+
-          f"""
+          """
 ⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕⚕
   ██████  ██▓ ███▄ ▄███▓ █    ██  ██▓    ▄▄▄     ▄▄▄█████▓ ██▓ ▒█████   ███▄    █   ██████ 
 ▒██    ▒ ▓██▒▓██▒▀█▀ ██▒ ██  ▓██▒▓██▒   ▒████▄   ▓  ██▒ ▓▒▓██▒▒██▒  ██▒ ██ ▀█   █ ▒██    ▒ 
@@ -82,7 +80,7 @@ def print_botched(simulationReport: List[Union[None, dict]]) -> None:
     
     botchedSimulations = [sim for sim in simulationReport if sim["errorMessage"] is not None]
     print(f"-->{' '*4}drMD failed to complete simulations for {redText}{str(len(botchedSimulations))}{resetTextColor} out of {str(len(simulationReport))} input systems")
-    print(f"-->{' '*4}Simluations on the following systems failed to complete: ")
+    print(f"-->{' '*4}Simulations on the following systems failed to complete: ")
 
 
     for botchedSimulation in botchedSimulations:
@@ -115,9 +113,7 @@ def print_botched(simulationReport: List[Union[None, dict]]) -> None:
 ###########################################################################################
 
 def print_prep_failed(errorMessage: str, stepName: str, debugFileToCheck: str) -> None:
-    greenText = "\033[32m"
     redText = "\033[31m"
-    orangeText = "\033[38;5;172m"
     yellowText = "\033[33m"
     resetTextColor = "\033[0m"
     tealColor = "\033[38;5;37m" 
@@ -126,7 +122,7 @@ def print_prep_failed(errorMessage: str, stepName: str, debugFileToCheck: str) -
     wrappedErrorMessage = textwrap.fill(str(errorMessage), 80).replace("\n", "\n\t")
 
     bar = "⚕"*107
-    asciiText =f"""
+    asciiText ="""
     ██████╗ ██████╗ ███████╗██████╗  █████╗ ██████╗  █████╗ ████████╗██╗ ██████╗ ███╗   ██╗    
     ██╔══██╗██╔══██╗██╔════╝██╔══██╗██╔══██╗██╔══██╗██╔══██╗╚══██╔══╝██║██╔═══██╗████╗  ██║    
     ██████╔╝██████╔╝█████╗  ██████╔╝███████║██████╔╝███████║   ██║   ██║██║   ██║██╔██╗ ██║    
@@ -159,7 +155,7 @@ def print_prep_failed(errorMessage: str, stepName: str, debugFileToCheck: str) -
         print(f"{tealColor}\t\t - - -")
         print(f"\t{tealColor}For more information, read the debug file:\n\t{yellowText}{debugFileToCheck}")
     else:
-        print(f"\t{yellowText}With error messege:\n\t{redText}{wrappedErrorMessage}")
+        print(f"\t{yellowText}With error message:\n\t{redText}{wrappedErrorMessage}")
     print(f"{tealColor}{bar}{resetTextColor}")
 
     exit(1)
@@ -241,7 +237,6 @@ def print_first_aid_failed(errorOpenMM) -> None:
                                                           
 """
 +resetTextColor)
-    
 
 
 ###########################################################################################
@@ -318,8 +313,6 @@ def print_config_error(configDisorders) -> None:
 
     print(resetTextColor)
     exit(1)
-
-
 
 
 ###########################################################################################
@@ -405,7 +398,6 @@ def print_pdb_error(pdbDisorders) -> None:
     tealText = "\033[38;5;37m" 
     redText = "\033[31m"
     yellowText = "\033[33m"
-    orangeText = "\033[38;5;208m"
     greenText = "\033[32m"
     resetTextColor = "\033[0m"
 
@@ -450,7 +442,6 @@ def print_pdb_error(pdbDisorders) -> None:
     exit(1)
 
 ###########################################################################################
-
 
 
 if __name__ == "__main__":

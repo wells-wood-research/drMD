@@ -1,93 +1,114 @@
 #!/usr/bin/env python3
 """Compute a protein convex hull and solvent-accessible surface area (SASA) from a PDB file."""
 
-import argparse
-import warnings
 import subprocess
-from pathlib import Path
 import shutil
 import tempfile
-import math
-import os
-import yaml
-from os import path as p
-import numpy as np
-from pdbUtils import pdbUtils
-import pandas as pd
-import time
-import mdtraj as md
-import MDAnalysis as mda
-from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 ## plotting libraries
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
-from sklearn.metrics import silhouette_score
 from ExaminationRoom.drCollisionsReport import create_ccs_report_html
-from PIL import Image, ImageFilter, ImageEnhance, ImageDraw, ImageFont, ImageSequence
-from PIL.Image import Resampling
 
 ## BASIC PYTHON LIBRARIES
 import os
 from os import path as p 
-from shutil import copy, rmtree
 import MDAnalysis as mda
 import mdtraj as md
 import time
 
 ## drMD LIBRARIES
 from ExaminationRoom import drLogger, drClusterizer
-from UtilitiesCloset import drSelector, drListInitiator, drMethodsWriter
+from UtilitiesCloset import drMethodsWriter
 
 ## PARALLELISATION LIBRARIES
-from tqdm import tqdm
 from tqdm.contrib.concurrent import process_map
 import matplotlib.pyplot as plt
-import matplotlib.colors as mcolors
-from concurrent.futures.process import BrokenProcessPool
 
 
 ## PDB // DATAFRAME UTILS
-from pdbUtils import pdbUtils
-
 
 
 ## CLEAN CODE
-from typing import List, Dict, Union, Any, Optional
-from os import PathLike
-from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
+from typing import List, Optional
+from UtilitiesCloset.drCustomClasses import DirectoryPath
 
 ## get ShadowScreen Executable
 THISDIR = p.dirname(__file__)
-SHADOWSCREEN_EXE = p.join(THISDIR, "shadowScreen")
+## A single ShadowScreen binary handles every mode:
+##   all-atom (default) or coarse-grained (--cg), CCS only (--ccs),
+##   per-rotation debug grids (--debug [--smooth]) and the max-CCS grid (--save-max)
+SHADOWSCREEN_EXE = p.join(THISDIR, "ShadowScreen")
+
+## representation names (ccsReporterInfo["model"]) that map to the coarse-grained model
+COARSE_GRAINED_REPRESENTATIONS = ("CG", "CA")
+
+## settings used for every trajectory-frame CCS in the CCS report (recorded in the methods log)
+CCS_ROTATIONS: int = 200
+CCS_RESOLUTION: float = 0.75
+CCS_CORRECTION_TEXT: str = "No empirical correction was applied: the calibrated ShadowScreen CCS was used directly."
 
 
+def log_ccs_to_methods(ccsReporterInfo: dict, simulationSteps: list) -> None:
+    """Records the CCS analysis settings (user's and drMD's) in the methods log."""
+    drMethodsWriter.add_analysis_step_to_log("CCS")
+    drMethodsWriter.add_parameter_to_analysis_log("CCS", "stepNames", simulationSteps)
+    drMethodsWriter.add_parameter_to_analysis_log("CCS", "gas", ccsReporterInfo["gas"])
+    drMethodsWriter.add_parameter_to_analysis_log("CCS", "stride", ccsReporterInfo["stride"])
+    drMethodsWriter.add_parameter_to_analysis_log("CCS", "model", ccsReporterInfo["model"])
+    drMethodsWriter.add_parameter_to_analysis_log("CCS", "rotations", CCS_ROTATIONS)
+    drMethodsWriter.add_parameter_to_analysis_log("CCS", "resolution", CCS_RESOLUTION)
+    drMethodsWriter.add_parameter_to_analysis_log("CCS", "correction", CCS_CORRECTION_TEXT)
 
 
+def ensure_shadowscreen_executable() -> None:
+    """Make sure the ShadowScreen binary exists and has its execute bit set."""
+    if not p.isfile(SHADOWSCREEN_EXE):
+        raise FileNotFoundError(f"ShadowScreen binary not found at {SHADOWSCREEN_EXE}")
+    if not os.access(SHADOWSCREEN_EXE, os.X_OK):
+        os.chmod(SHADOWSCREEN_EXE, os.stat(SHADOWSCREEN_EXE).st_mode | 0o755)
 
 
+def representation_flags(representation: Optional[str]) -> List[str]:
+    """Return the ShadowScreen flags for a representation: [] for all-atom, ["--cg"] for coarse-grained."""
+    if representation is not None and str(representation).upper() in COARSE_GRAINED_REPRESENTATIONS:
+        return ["--cg"]
+    return []
+
+
+def run_shadowscreen(arguments: List[str]) -> subprocess.CompletedProcess:
+    """Run the ShadowScreen binary with the given arguments, raising a clear error if it fails."""
+    ensure_shadowscreen_executable()
+    shadowScreenCommand: List[str] = [SHADOWSCREEN_EXE] + [str(arg) for arg in arguments]
+    try:
+        return subprocess.run(
+            shadowScreenCommand,
+            capture_output=True,
+            check=True,
+            text=True,
+            env=os.environ,
+        )
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"ShadowScreen failed ({' '.join(shadowScreenCommand)}): {exc.stderr or exc.stdout}") from exc
+
+
+def correct_ccs(ccsRaw: float, probe: Optional[str] = None) -> float:
+    """
+    Return the CCS reported by ShadowScreen. The binary is calibrated, so no empirical correction is applied.
+    Kept as the single place to adjust CCS values should a correction ever be needed again;
+    probe is accepted so that callers (e.g. drMeta) can pass it.
+    """
+    return ccsRaw
 
 
 def visualise_shadow(pdbFile, probe: str) -> float:
-    import glob
     from PIL import Image, ImageOps
     outDir= p.dirname(pdbFile)
     pdbName= p.basename(pdbFile).removesuffix(".pdb")
     output_image_path = p.join(outDir, f"{pdbName}_shadow.gif")
-    shadowScreenCommand: list = [SHADOWSCREEN_EXE+"AAImage", pdbFile, "250", "0.3", "--gas", probe, "--output-dir", outDir, "--debug", "--smooth"]
     shadowDir= outDir+"/debug_shadows"
-    try: 
-        # Execute the command and capture its output
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            shadowScreenCommand,
-            capture_output=True,
-            check=True,
-            text=True, 
-            env = os.environ
-        )
-    except Exception as errorMessage:
-        print(errorMessage)
+    ## --ccs keeps stdout to the CCS value; --debug writes debug_shadows/<pdbName>_rot_NNN.ppm
+    run_shadowscreen([pdbFile, "250", "0.3", "--gas", probe, "--output-dir", outDir, "--debug", "--smooth", "--ccs"])
 
     ppmFiles = [p.join(shadowDir, frameFile) for frameFile in os.listdir(shadowDir) if p.splitext(frameFile)[1] == ".ppm"]
     ppmFiles.sort(key=lambda x: int(x.split("_")[-1].split(".")[0]))
@@ -134,47 +155,16 @@ def visualise_shadow(pdbFile, probe: str) -> float:
 
     # Now it is 100% safe to clear the directory, as Python no longer relies on the disk files
     shutil.rmtree(shadowDir, ignore_errors=True)
-    pdbGif= pdbName.removesuffix(".pdb")+".gif"
     shutil.rmtree(outDir + "/debug_gifs", ignore_errors=True)
     return output_image_path
-def configure_scripts() -> None:
-    permissionCommand: list = ["chmod", "-R", "777", THISDIR]
-    try: 
-        # Execute the command and capture its output
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-                permissionCommand,
-                capture_output=True,
-                check=True,
-                text=True, 
-                env = os.environ
-            )
-    except Exception as errorMessage:
-            print(errorMessage)
-def main(pdbFile, representation, probe, rotations, resolution) -> None:
-
-    totalTime= time.time()
-    configure_scripts()
-    ccsTime= time.time()
-    shadowScreenCommand: list = [f"{SHADOWSCREEN_EXE}{representation}", pdbFile, str(rotations), str(resolution), "--gas", probe, "--ccs"]
-    try: 
-        # Execute the command and capture its output
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-                shadowScreenCommand,
-                capture_output=True,
-                check=True,
-                text=True, 
-                env = os.environ
-            )
-    except Exception as errorMessage:
-            print(errorMessage)
-
-    ccsRaw= float(result.stdout)
-    if probe == "N2":
-        ccsCorrected= 0.843*ccsRaw**1.0503
-    elif probe == "He":
-        ccsCorrected= ccsRaw
 
 
+def main(pdbFile, representation, probe, rotations, resolution) -> float:
+    result = run_shadowscreen(
+        [pdbFile, str(rotations), str(resolution), "--gas", probe, "--ccs"] + representation_flags(representation)
+    )
+    ccsRaw = float(result.stdout.strip().splitlines()[-1])
+    ccsCorrected = correct_ccs(ccsRaw, probe)
     get_frame_shadow(pdbFile, representation, probe)
     return ccsCorrected
 
@@ -282,16 +272,17 @@ def ppm_to_bitmap(width, height, pixels, threshold=128):
     return bytes(out)
 
 def _find_max_ccs_debug_ppm(output_dir: str, pdb_base_name: str) -> str:
-    """Locate the generated max-CCS PPM regardless of the exact output directory layout."""
-    expected_names = {
-        f"{pdb_base_name}_max_ccs.ppm",
-        f"{pdb_base_name}.ppm",
-    }
+    """
+    Locate the max-CCS PPM written by ShadowScreen --save-max.
+    The binary names it <pdbName>_max_ccs_rot_NNN.ppm; <pdbName>_max_ccs.ppm is also accepted.
+    """
+    prefix = f"{pdb_base_name}_max_ccs"
     for root, _, files in os.walk(output_dir):
         for filename in files:
-            if filename.lower().endswith(".ppm") and filename in expected_names:
-                return p.join(root, filename)
-            if filename.lower().endswith("_max_ccs.ppm") and filename.startswith(f"{pdb_base_name}_"):
+            if not filename.lower().endswith(".ppm"):
+                continue
+            stem = filename[:-4]
+            if stem == prefix or stem.startswith(f"{prefix}_rot_"):
                 return p.join(root, filename)
     return ""
 
@@ -299,20 +290,16 @@ def _find_max_ccs_debug_ppm(output_dir: str, pdb_base_name: str) -> str:
 def get_frame_shadow(pdbFile, representation, probe):
     outDir= p.dirname(pdbFile)
     pdbBaseName = p.basename(pdbFile).removesuffix(".pdb")
-    # Use a per-call temp directory so parallel workers do not race on debug_shadows.
+    # Use a per-call temp directory so parallel workers do not race on output files.
     shadowOutDir = tempfile.mkdtemp(prefix=f"shadow_{pdbBaseName}_", dir=outDir)
-    shadowScreenCommand: list = [SHADOWSCREEN_EXE+representation+"Frame", pdbFile, "100", "0.25", "--gas", probe, "--debug", "--output-dir", shadowOutDir]
     try:
-        # Execute the command and capture its output
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-                shadowScreenCommand,
-                capture_output=True,
-                check=True,
-                text=True,
-                env=os.environ,
-            )
-    except subprocess.CalledProcessError as exc:
-        raise RuntimeError(f"Shadow frame generation failed for {pdbFile}: {exc.stderr or exc.stdout}") from exc
+        run_shadowscreen(
+            [pdbFile, "100", "0.25", "--gas", probe, "--save-max", "--output-dir", shadowOutDir, "--ccs"]
+            + representation_flags(representation)
+        )
+    except RuntimeError as exc:
+        shutil.rmtree(shadowOutDir, ignore_errors=True)
+        raise RuntimeError(f"Shadow frame generation failed for {pdbFile}: {exc}") from exc
 
     pdbName = pdbBaseName
     framePpm = _find_max_ccs_debug_ppm(shadowOutDir, pdbBaseName)
@@ -365,12 +352,12 @@ def plot_ccs_shadow_data(csvFile, gas: str, logTimeUnit: str) -> None:
     x = pd.to_numeric(df.iloc[:, 0], errors="coerce").astype(float)
     y = pd.to_numeric(df.iloc[:, 1], errors="coerce").astype(float)
 
-    fig, ax = plt.subplots(figsize=(10, 6))
-    scatter = ax.scatter(x, y, c=shapeFactor, cmap=cmap, s=60, edgecolor='k', linewidth=0.3)
-
-    valid = np.isfinite(x) & np.isfinite(y) & np.isfinite(shapeFactor)
+    valid = np.isfinite(x) & np.isfinite(y)
     x = x[valid]
     y = y[valid]
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.scatter(x, y, s=60, edgecolor='k', linewidth=0.3, label=f"CCS ({gas})")
 
     ax.set_title('CCS Analysis Over Time')
     ax.set_xlabel(f'Time Step ({logTimeUnit})')
@@ -444,7 +431,7 @@ def cluster_ccs_shadow_data(
     if visualiseRep is True:
         clusterPdbs = [p.join(clusterDir, pdbFile) for pdbFile in os.listdir(clusterDir) if p.splitext(pdbFile)[1] == ".pdb"]
         for clusterPdb in clusterPdbs:
-            ## calculates the accruate CCS and each frame of the shadow GIF for the representative structure
+            ## calculates the accurate CCS and each frame of the shadow GIF for the representative structure
             _ = visualise_shadow(clusterPdb, gas)
     
     return kmeans
@@ -525,10 +512,37 @@ def process_ccs_frame_chunk(frameArgs: tuple):
         trajPdb = p.join(ccsDir, f"{timeStep}.pdb")
         Rg = universe.atoms.radius_of_gyration()
         universe.atoms.write(trajPdb)
-        ccs= main(trajPdb, model, gas, "500", "0.75")
-        results.append((timeStep * logTimeStep, ccs, Rg))
+        ccs= main(trajPdb, model, gas, str(CCS_ROTATIONS), str(CCS_RESOLUTION))
+        ## DCDReporter writes its first frame at step = logInterval, so frame i is at (i+1) * interval (as in vitals/RMSD)
+        results.append(((timeStep + 1) * logTimeStep, ccs, Rg))
 
     return results
+
+
+######################################################################################################
+def get_log_interval(step: dict) -> tuple:
+    """
+    Returns the time between trajectory frames of a simulation step as (value, unit), e.g. (100.0, "ps").
+
+    logInterval is a string such as "100 ps" in the config file, but drSim.process_sim_data converts it
+    in place to a number of steps (and timestep to an OpenMM Quantity) when the step is run, so the
+    per-step reports see the converted form. Both forms are handled here.
+    """
+    logInterval = step.get("logInterval")
+    if logInterval is None:
+        return None, None
+    if isinstance(logInterval, str):
+        value, timeUnit = logInterval.split()[:2]
+        return float(value), timeUnit
+    ## processed: logInterval is in steps, timestep is an OpenMM Quantity (or a string if not yet converted)
+    timestep = step.get("timestep")
+    if isinstance(timestep, str):
+        timestepValue, timestepUnit = timestep.split()[:2]
+        timestepPs = float(timestepValue) * {"fs": 0.001, "ps": 1.0, "ns": 1000.0}[timestepUnit]
+    else:
+        from openmm import unit
+        timestepPs = timestep.value_in_unit(unit.picoseconds)
+    return round(float(logInterval) * timestepPs, 6), "ps"
 
 
 ######################################################################################################
@@ -553,12 +567,10 @@ def calculate_ccs_for_protein(proteinArgs: tuple) -> None:
 
     for simulationStep in simulationSteps:
         timeForStep = time.time()
-        logInterval = next((step["logInterval"] for step in simInfo if step["stepName"] == simulationStep), None)
-        if not logInterval:
+        stepInfo = next((step for step in simInfo if step["stepName"] == simulationStep), {})
+        logTimeStep, logTimeUnit = get_log_interval(stepInfo)
+        if not logTimeStep:
             continue
-
-        logTimeStep = float(logInterval.split(" ")[0])
-        logTimeUnit = logInterval.split(" ")[1]
         simDir = p.join(outDir, pdbName, simulationStep)
         ccsDir = p.join(outDir, "00_ccs_analysis", pdbName, simulationStep)
 
@@ -608,9 +620,8 @@ def calculate_ccs_for_protein(proteinArgs: tuple) -> None:
             for ccsPdb in ccsPdbs:
                 os.remove(ccsPdb)
         timeForStep = time.time() - timeForStep
-        #print(f"CCS calculation for {pdbName} at step {simulationStep} completed in {timeForStep:.2f} seconds.")
         if  savePlots is True:
-            ccsplot = plot_ccs_shadow_data(p.join(ccsDir, "ccsReport.csv"), gas, logTimeUnit)
+            plot_ccs_shadow_data(p.join(ccsDir, "ccsReport.csv"), gas, logTimeUnit)
         kmeansData = cluster_ccs_shadow_data(
             p.join(ccsDir, "ccsReport.csv"),
             traj,
@@ -639,7 +650,6 @@ def calculate_ccs_shadow(batchConfig: dict):
     """
 
 
-
     parallelCPU = max(1, int(batchConfig["hardwareInfo"].get("parallelCPU", 1)))
 
     aftercareInfo = batchConfig.get("aftercareInfo", {})
@@ -663,9 +673,8 @@ def calculate_ccs_shadow(batchConfig: dict):
     visualiseRep= ccsReporterInfo.get("visualiseRepresentation")
 
     for simulationStep in simulationSteps:
-        logInterval = next((step["logInterval"] for step in simInfo if step["stepName"] == simulationStep), None)
-        logIntervalValue = int(logInterval.split(" ")[0])*trajectoryStride
-        interval= str(logIntervalValue) + logInterval.split(" ")[1]
+        stepInfo = next((step for step in simInfo if step["stepName"] == simulationStep), {})
+        logTimeStep, logTimeUnit = get_log_interval(stepInfo)
 
 
     proteinArgs = [
@@ -678,10 +687,6 @@ def calculate_ccs_shadow(batchConfig: dict):
         proteinArgs,
         max_workers=max(1, min(parallelCPU, len(proteinArgs))),
     )
-    drMethodsWriter.add_analysis_step_to_log("CCS")
-    drMethodsWriter.add_parameter_to_analysis_log("CCS", "stepNames", simulationSteps)
-    drMethodsWriter.add_parameter_to_analysis_log("CCS", "gas", gas)   
-    drMethodsWriter.add_parameter_to_analysis_log("CCS", "stride", trajectoryStride)
-    drMethodsWriter.add_parameter_to_analysis_log("CCS", "model", model)
+    log_ccs_to_methods(ccsReporterInfo, simulationSteps)
     return
 ######################################################################################################
