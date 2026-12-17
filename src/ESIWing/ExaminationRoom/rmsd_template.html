@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ rmsd_data.reportTitle | default('RMSD Report') }}</title>
-    <link rel="stylesheet" href="report_theme.css">
+    <link rel="stylesheet" href="{{ cssHref | default('report_theme.css') }}">
 </head>
 <body>
     <div class="page">
@@ -50,13 +50,13 @@
                         <span>Tabbed RMSD and RMSF comparison views</span>
                     </div>
 
-                    <div class="rmsd-tabs" role="tablist" aria-label="RMSD and RMSF tabs">
-                        <button type="button" class="rmsd-tab-btn active" role="tab" aria-selected="true" data-tab-target="rmsd-initial-tab">Initial RMSD</button>
-                        <button type="button" class="rmsd-tab-btn" role="tab" aria-selected="false" data-tab-target="rmsd-average-tab">Average RMSD</button>
-                        <button type="button" class="rmsd-tab-btn" role="tab" aria-selected="false" data-tab-target="rmsf-tab">RMSF</button>
+                    <div class="rmsd-tabs" data-tab-group="rmsd" role="tablist" aria-label="RMSD and RMSF tabs">
+                        <button type="button" class="rmsd-tab-btn active" style="--ch: var(--green)" role="tab" aria-selected="true" data-tab-target="rmsd-initial-tab">Initial RMSD</button>
+                        <button type="button" class="rmsd-tab-btn" style="--ch: var(--cyan)" role="tab" aria-selected="false" data-tab-target="rmsd-average-tab">Average RMSD</button>
+                        <button type="button" class="rmsd-tab-btn" style="--ch: var(--yellow)" role="tab" aria-selected="false" data-tab-target="rmsf-tab">RMSF</button>
                     </div>
 
-                    <div class="rmsd-tab-panels">
+                    <div class="rmsd-tab-panels" data-tab-panels="rmsd">
                         <section class="rmsd-tab-panel active" id="rmsd-initial-tab" role="tabpanel">
                             {% if rmsd_data.rmsdInitialPlot %}
                                 <div class="plot-frame plot-preview">
@@ -64,7 +64,7 @@
                                         class="embedded-plot-frame"
                                         src="{{ rmsd_data.rmsdInitialPlot }}"
                                         title="Initial RMSD plot preview"
-                                        loading="lazy"
+                                        loading="eager"
                                     ></iframe>
                                 </div>
                             {% else %}
@@ -119,17 +119,17 @@
                     <div class="simulation-info-stack">
                         <div class="info-panel">
                             <div class="info-grid">
-                                <div class="info-card">
+                                <div class="info-card" style="--ch: var(--green)">
                                     <h3>Initial RMSD Mean</h3>
-                                    <p>{{ rmsd_data.rmsdInitialMean | default('N/A') }} Å</p>
+                                    <p>{{ rmsd_data.rmsdInitialMean | default('N/A') }} <span class="unit">Å</span></p>
                                 </div>
-                                <div class="info-card">
+                                <div class="info-card" style="--ch: var(--cyan)">
                                     <h3>Average RMSD Mean</h3>
-                                    <p>{{ rmsd_data.rmsdAverageMean | default('N/A') }} Å</p>
+                                    <p>{{ rmsd_data.rmsdAverageMean | default('N/A') }} <span class="unit">Å</span></p>
                                 </div>
-                                <div class="info-card">
+                                <div class="info-card" style="--ch: var(--yellow)">
                                     <h3>Maximum RMSF</h3>
-                                    <p>{{ rmsd_data.rmsfMax | default('N/A') }} Å</p>
+                                    <p>{{ rmsd_data.rmsfMax | default('N/A') }} <span class="unit">Å</span></p>
                                 </div>
                             </div>
                         </div>
@@ -141,52 +141,22 @@
 
     <script>
         (function () {
-            document.querySelectorAll('.rmsd-tabs').forEach(function (tabGroup) {
-                var tabButtons = tabGroup.querySelectorAll('[data-tab-target]');
-                var panelContainer = tabGroup.parentElement.querySelector('.rmsd-tab-panels');
-                if (!panelContainer) {
-                    return;
-                }
-
-                tabButtons.forEach(function (button) {
+            // Generic tab switcher: .{prefix}-tabs buttons toggle sibling .{prefix}-tab-panels panels
+            document.querySelectorAll('[data-tab-group]').forEach(function (strip) {
+                var panels = strip.parentElement.querySelector('[data-tab-panels="' + strip.getAttribute('data-tab-group') + '"]');
+                if (!panels) { return; }
+                strip.querySelectorAll('[data-tab-target]').forEach(function (button) {
                     button.addEventListener('click', function () {
                         var targetId = button.getAttribute('data-tab-target');
-
-                        tabButtons.forEach(function (tabButton) {
-                            var isActive = tabButton === button;
-                            tabButton.classList.toggle('active', isActive);
-                            tabButton.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                        strip.querySelectorAll('[data-tab-target]').forEach(function (other) {
+                            var isActive = other === button;
+                            other.classList.toggle('active', isActive);
+                            other.setAttribute('aria-selected', isActive ? 'true' : 'false');
                         });
-
-                        panelContainer.querySelectorAll('.rmsd-tab-panel').forEach(function (panel) {
+                        Array.prototype.forEach.call(panels.children, function (panel) {
                             panel.classList.toggle('active', panel.id === targetId);
                         });
                     });
-                });
-            });
-        })();
-    </script>
-
-    <script>
-        (function () {
-            document.querySelectorAll('.csv-download-btn').forEach(function (button) {
-                button.addEventListener('click', function () {
-                    var sourceId = button.getAttribute('data-csv-source-id');
-                    var fileName = button.getAttribute('data-csv-filename') || 'report.csv';
-                    var source = sourceId ? document.getElementById(sourceId) : null;
-                    if (!source) {
-                        return;
-                    }
-
-                    var blob = new Blob([source.textContent || ''], { type: 'text/csv;charset=utf-8' });
-                    var downloadUrl = URL.createObjectURL(blob);
-                    var anchor = document.createElement('a');
-                    anchor.href = downloadUrl;
-                    anchor.download = fileName;
-                    document.body.appendChild(anchor);
-                    anchor.click();
-                    document.body.removeChild(anchor);
-                    URL.revokeObjectURL(downloadUrl);
                 });
             });
         })();

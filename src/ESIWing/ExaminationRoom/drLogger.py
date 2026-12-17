@@ -9,13 +9,13 @@ import shutil
 from os import path as p
 
 ## CLEAN CODE
-from typing import List, Dict, Union, Any, Tuple
-from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
+from typing import Tuple
+from UtilitiesCloset.drCustomClasses import FilePath
 
 #################################################################################################
 class OverwriteStreamHandler(logging.StreamHandler):
     """
-    Class used to for printing logging infomation to the terminal and to a log file.
+    Class used to for printing logging information to the terminal and to a log file.
     Messages will be overwritten in the terminal every time they are logged.    
     """
     ## Used to print to the terminal and write to the log file
@@ -100,11 +100,14 @@ def close_logging():
 def read_simulation_progress(progressReporterCsv: FilePath) -> Tuple[str, str]:
     try:
         progressDf: pd.DataFrame = pd.read_csv(progressReporterCsv)
+        ## header written but no rows yet
+        if progressDf.empty:
+            return "N/A", "N/A", "N/A"
         progressPercent: str = str(progressDf['#"Progress (%)"'].iloc[-1])
         timeRemaining: str = str(progressDf["Time Remaining"].iloc[-1])
         averageSpeed: str = str(round(progressDf["Speed (ns/day)"].mean()))
         return progressPercent, timeRemaining, averageSpeed
-    except (FileNotFoundError, pd.errors.EmptyDataError) as e:
+    except (FileNotFoundError, pd.errors.EmptyDataError):
         return "N/A", "N/A", "N/A"
     
 #################################################################################################

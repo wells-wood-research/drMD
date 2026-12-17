@@ -13,29 +13,28 @@ from ExaminationRoom import drLogger
 from pdbUtils import pdbUtils
 
 ## CLEAN CODE
-from typing import Optional, Dict, List, Tuple
+from typing import Optional, Dict, List
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 ######################################################################################
 def make_per_protein_config(
     pdbFile: FilePath,
     batchConfig: dict,
-) -> Tuple[dict, Optional[dict], dict]:
+) -> Optional[FilePath]:
     """
     This function writes a config.yaml file for each MD simulation
 
     Args:
-        pdbDf (pd.DataFrame): DataFrame containing PDB information
-        protName (str): Name of the protein
+        pdbFile (FilePath): Path to the input PDB file; its basename sets the protein name
         batchConfig (dict): Batch configuration dictionary
 
     Returns:
-        Tuple[dict, Optional[dict], dict]: A tuple containing proteinInfo, ligandInfo, and hardwareInfo
+        FilePath: Path to the written per-protein config YAML (None if pdbFile is not a .pdb file)
     """    
 
     # Skip if not a PDB file
     fileData: List[str] = p.splitext(pdbFile)
     if fileData[1] != ".pdb":
-        return
+        return None
     
     ## read info from batchConfig
     outDir: DirectoryPath = batchConfig["pathInfo"]["outputDir"]
@@ -44,7 +43,6 @@ def make_per_protein_config(
 
     # Get filename of pdb file and use that to make a run directory
     protName: str = p.splitext(p.basename(pdbFile))[0]
-    outDir: DirectoryPath = batchConfig["pathInfo"]["outputDir"]
     runDir: DirectoryPath = p.join(outDir, protName)
     os.makedirs(runDir, exist_ok=True)
 
@@ -59,7 +57,7 @@ def make_per_protein_config(
     ## repair malformed fixed-width lines before pandas parses the PDB
     drFixer.repair_pdb_file(pdbFile)
     pdbDf: pd.DataFrame = pdbUtils.pdb2df(pdbFile)
-    ## generate infomation on the protein portion of the pdb file
+    ## generate information on the protein portion of the pdb file
     proteinInfo: dict = make_proteinInfo(pdbDf, protName)
     ## generate information on the ligand in the pdb file
     inputDir: DirectoryPath = p.dirname(pdbFile)
@@ -79,6 +77,7 @@ def make_per_protein_config(
         "proteinInfo": proteinInfo,
         "simulationInfo": batchConfig["simulationInfo"],
         "miscInfo": batchConfig["miscInfo"],
+        "aftercareInfo": batchConfig.get("aftercareInfo", {}),
 
     }
 
@@ -116,12 +115,10 @@ def make_proteinInfo(
     looks to see if the protein has hydrogens
     Args:
         pdbDf (pd.DataFrame): DataFrame containing PDB information
-        pdbDir (str): Path to the directory containing PDB files
         protName (str): Name of the protein
-        batchConfig (dict): Batch configuration dictionary
 
     Returns:
-        Tuple[dict, Optional[dict], dict]: A tuple containing proteinInfo, ligandInfo, and hardwareInfo
+        Dict: The proteinInfo dictionary (proteinName and protons)
     """
     
     ## GET PROTEIN AND ION ATOMS IN INPUT GEOMETRY
@@ -151,7 +148,7 @@ def extract_charge_from_mol2(mol2File: FilePath) -> int:
                 break
             if readingAtoms:
                 data = line.split()
-                if len(data) >= 7:
+                if len(data) >= 9:
                     partialCharge = float(data[8])
                     partialCharges.append(partialCharge)
     netCharge = int(round(sum(partialCharges),0))
@@ -168,11 +165,11 @@ def make_ligandInfo(
     Args:
         pdbDf (pd.DataFrame): DataFrame containing PDB information
         pdbDir (str): Path to the directory containing PDB files
-        protName (str): Name of the protein
+        yamlDir (str): Config directory, used as the working directory for propka ligand charge prediction when no mol2 is supplied
         batchConfig (dict): Batch configuration dictionary
 
     Returns:
-        Tuple[dict, Optional[dict], dict]: A tuple containing proteinInfo, ligandInfo, and hardwareInfo
+        Optional[List[dict]]: A list of ligandInfo dicts (ligandName, protons, mol2, frcmod, charge), or None if there are no ligands
     """
     
 
@@ -192,7 +189,7 @@ def make_ligandInfo(
     WaterNames: list = drListInitiator.get_solvent_residue_names()
 
     ligandDf: pd.DataFrame = pdbDf[~pdbDf["RES_NAME"].isin(aminoAcidNames) &
-                                    ~pdbDf["ATOM_NAME"].isin(ionNames) &
+                                    ~pdbDf["RES_NAME"].isin(ionNames) &
                                     ~pdbDf["RES_NAME"].isin(ncaaNames)&
                                     ~pdbDf["RES_NAME"].isin(WaterNames)
                                     ]

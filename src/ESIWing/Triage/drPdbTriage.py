@@ -2,7 +2,6 @@
 import os
 from os import path as p
 import pandas as pd
-import logging
 from collections import Counter
 
 ## drMD LIBRARIES
@@ -10,10 +9,9 @@ from ExaminationRoom import drLogger
 from UtilitiesCloset import drSplash, drListInitiator, drFixer
 
 ## PDB // DATAFRAME UTILS
-from pdbUtils import pdbUtils
 
 ##  CLEAN CODE
-from typing import Dict, Callable, Optional, List, Tuple, Set
+from typing import List, Set
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 
 """
@@ -40,8 +38,6 @@ from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 """
 
 
-
-
 #################################################################################################
 def pdb_triage(pdbDir: DirectoryPath, config: dict) -> None:
     """
@@ -50,6 +46,7 @@ def pdb_triage(pdbDir: DirectoryPath, config: dict) -> None:
 
     Args:
         pdbDir (DirectoryPath): The directory containing the PDB files.
+        config (dict): The config dictionary; pathInfo outputDir sets where the triage log is written.
 
     Returns:
         None
@@ -64,14 +61,13 @@ def pdb_triage(pdbDir: DirectoryPath, config: dict) -> None:
 
 
     ## get list of pdb files
-    pdbNames = [p.splitext(file)[0] for file in os.listdir(pdbDir) if file.endswith(".pdb")]
     inputPdbs = [p.join(pdbDir, file) for file in os.listdir(pdbDir) if file.endswith(".pdb")]
     for inputPdb in inputPdbs:
         drFixer.renumber_pdb_atom_serials(inputPdb)
     ## convert to dataframes
     #pdbDfs = [pdbUtils.pdb2df(pdbFile) for pdbFile in inputPdbs]
 
-    #pdbDisorders = {}
+    pdbDisorders = {}
     ## check for pdb files with problems
     #pdbDisorders["01_broken_protein_chains"] = check_for_broken_chains(pdbDfs, pdbNames)
     #pdbDisorders["02_residues_missing_atoms"] = check_for_missing_sidechains(pdbDfs, pdbNames)
@@ -87,7 +83,6 @@ def pdb_triage(pdbDir: DirectoryPath, config: dict) -> None:
         drSplash.print_pdb_error(pdbDisorders)
 
 
-
     ## deactivate logging
     drLogger.close_logging()
 #################################################################################################
@@ -95,7 +90,7 @@ def check_for_ions_with_incorrect_names(pdbDfs: List[pd.DataFrame], pdbNames: Li
     ionResidueNames = drListInitiator.get_ion_residue_names()
     problemPdbs = []
     for pdbDf, pdbName in zip(pdbDfs, pdbNames):
-        for chainId, chainDf in pdbDf.groupby(f"CHAIN_ID"):
+        for chainId, chainDf in pdbDf.groupby("CHAIN_ID"):
             for resId, resDf in chainDf.groupby("RES_ID"):
                 ## skip non-ion residues
                 if not len(resDf) == 1:
@@ -105,7 +100,7 @@ def check_for_ions_with_incorrect_names(pdbDfs: List[pd.DataFrame], pdbNames: Li
                     problemPdbs.append(pdbName)
                     break
                 break
-    return problemPdbs
+    return list(dict.fromkeys(problemPdbs))
 #################################################################################################
 def  check_for_missing_chain_ids(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -> List[str]:
     problemPdbs = []
@@ -116,7 +111,7 @@ def  check_for_missing_chain_ids(pdbDfs: List[pd.DataFrame], pdbNames: List[str]
         elif None in chainIds:
             problemPdbs.append(pdbName)
 
-    return problemPdbs
+    return list(dict.fromkeys(problemPdbs))
 
 
 #################################################################################################
@@ -125,23 +120,22 @@ def check_for_shared_chains(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -> 
     Check to see if ligand and proteins are in the same chain
 
     Args:   
-        pdbDf (pd.DataFrame): The pdb dataframe.
+        pdbDfs (List[pd.DataFrame]): The pdb dataframes, one per input PDB file.
+        pdbNames (List[str]): The names of the PDB files, in the same order as pdbDfs.
 
     Returns:
-        isSharedChains  (bool): A boolean indicating if ligand and proteins are in the same chain
-        sharedChains (Optional[Dict[str, int]]): A dictionary with the residue IDs of the shared chains and the number of non-organic atoms in each
+        problemPdbs (List[str]): The names of PDB files where ligand and protein residues share a chain
     """
     aminoAcidResNames = drListInitiator.get_amino_acid_residue_names()
     problemPdbs = []
     for pdbDf, pdbName in zip(pdbDfs, pdbNames):
-        for chainId, chainDf in pdbDf.groupby(f"CHAIN_ID"):
+        for chainId, chainDf in pdbDf.groupby("CHAIN_ID"):
             chainProteinResidues = chainDf[chainDf["RES_NAME"].isin(aminoAcidResNames)].RES_ID.tolist()
             chainLigandResidues = chainDf[~chainDf["RES_NAME"].isin(aminoAcidResNames)].RES_ID.tolist()
             if len(chainProteinResidues) > 0 and len(chainLigandResidues) > 0:
                 problemPdbs.append(pdbName)
    
-    return problemPdbs
-
+    return list(dict.fromkeys(problemPdbs))
 
 
 #################################################################################################
@@ -150,24 +144,24 @@ def check_for_organometallic_ligand(pdbDfs: List[pd.DataFrame], pdbNames: List[s
     Check for organometallic ligand in a pdb dataframe.
 
     Args:
-        pdbDf (pd.DataFrame): The pdb dataframe.
+        pdbDfs (List[pd.DataFrame]): The pdb dataframes, one per input PDB file.
+        pdbNames (List[str]): The names of the PDB files, in the same order as pdbDfs.
 
     Returns:
-        Tuple[bool, Optional[Dict[str, int]]]: A tuple containing a boolean indicating if organometallic ligand were found,
-        and a dictionary with the residue IDs of the organometallic ligand and the number of non-organic atoms in each.
+        List[str]: The names of PDB files containing a ligand with non-organic elements.
     """
     # Initialize lists
     aminoAcidResNames = drListInitiator.get_amino_acid_residue_names()
-    WaterResNames = drListInitiator.get_Solvent_residue_names()
-    organicElements = {"C", "N", "H", "O", "S", "P", "F", "CL"
+    WaterResNames = drListInitiator.get_solvent_residue_names()
+    organicElements = {"C", "N", "H", "O", "S", "P", "F", "CL",
                         "BR", "I", "SE", "B", "SI"}
 
     # Dictionary to store residue IDs and number of non-organic atoms
     problemPdbs = []
     for pdbDf, pdbName in zip(pdbDfs, pdbNames):
         # Loop through chains and residues in the pdb dataframe
-        for chainId, chainDf in pdbDf.groupby(f"CHAIN_ID"):
-            for resId, resDf in chainDf.groupby(f"RES_ID"):
+        for chainId, chainDf in pdbDf.groupby("CHAIN_ID"):
+            for resId, resDf in chainDf.groupby("RES_ID"):
                 ## skip single-atom ions
                 if len(resDf) == 1:
                     continue
@@ -190,22 +184,21 @@ def check_for_organometallic_ligand(pdbDfs: List[pd.DataFrame], pdbNames: List[s
                 if len(inorganicElements) > 0:
                     problemPdbs.append(pdbName)
 
-    return problemPdbs
+    return list(dict.fromkeys(problemPdbs))
 
 
-    
 #################################################################################################
 def check_for_non_canonical_amino_acids(pdbDfs: List[pd.DataFrame], pdbNames: List[str], inputDir: DirectoryPath) -> List[str]:
     """
     Check for non-canonical amino acids in the pdb dataframe.
 
     Args:
-        pdbDf (pd.DataFrame): The pdb dataframe.
+        pdbDfs (List[pd.DataFrame]): The pdb dataframes, one per input PDB file.
+        pdbNames (List[str]): The names of the PDB files, in the same order as pdbDfs.
         inputDir (DirectoryPath): The directory path where the frcmod and mol2 files are located.
 
     Returns:
-        Tuple[bool, Optional[Dict[str, int]]]: A tuple containing a boolean indicating if non-canonical amino acids were found,
-        and a dictionary with the residue IDs of the non-canonical amino acids and a message indicating what files are missing.
+        List[str]: The names of PDB files containing non-canonical amino acids without parameter files.
     """
     # Initialize lists
     aminoAcidResNames = drListInitiator.get_amino_acid_residue_names()
@@ -215,11 +208,11 @@ def check_for_non_canonical_amino_acids(pdbDfs: List[pd.DataFrame], pdbNames: Li
     # Dictionary to store residue IDs and messages
     for pdbDf, pdbName in zip(pdbDfs, pdbNames):
         # Loop through chains and residues in the pdb dataframe
-        for chainId, chainDf in pdbDf.groupby(f"CHAIN_ID"):
-            for resId, resDf in chainDf.groupby(f"RES_ID"):
+        for chainId, chainDf in pdbDf.groupby("CHAIN_ID"):
+            for resId, resDf in chainDf.groupby("RES_ID"):
                 resName: str = resDf["RES_NAME"].iloc[0]
-                # Skip if cannonical amio acid residue, water,
-                if resName in aminoAcidResNames or waterResNames :
+                # Skip if canonical amino acid residue, water,
+                if resName in aminoAcidResNames or resName in waterResNames:
                     continue
                 # Skip residues with no backbone residues (i.e. ligand)
                 if  not  backboneAtoms.issubset(resDf["ATOM_NAME"].unique()):
@@ -229,7 +222,7 @@ def check_for_non_canonical_amino_acids(pdbDfs: List[pd.DataFrame], pdbNames: Li
                 problemPdbs.append(pdbName)
 
     # Return boolean indicating if non-canonical amino acids were found and the dictionary
-    return problemPdbs
+    return list(dict.fromkeys(problemPdbs))
 
 #################################################################################################
 def look_for_ncaa_params(resName, inputDir):
@@ -257,11 +250,11 @@ def check_for_missing_sidechains(pdbDfs: List[pd.DataFrame], pdbNames: List[str]
     Checks if a pdb dataframe contains missing sidechains.
     
     Args:
-        pdbDfs (pd.DataFrame): The pdb dataframe.
+        pdbDfs (List[pd.DataFrame]): The pdb dataframes, one per input PDB file.
+        pdbNames (List[str]): The names of the PDB files, in the same order as pdbDfs.
         
     Returns:
-        Tuple[bool, Optional[Dict[str, List[str]]]]: A tuple containing a boolean indicating if sidechains were found,
-        and a dictionary with the residue IDs of the residues with missing sidechains and a list of the missing atoms.
+        List[str]: The names of PDB files containing residues with missing sidechain atoms.
     """
     ## initialise a set of backbone atom names and terminal oxygen name
     backboneAtoms: set = {"N", "C", "O", "CA", "OXT"}
@@ -275,8 +268,8 @@ def check_for_missing_sidechains(pdbDfs: List[pd.DataFrame], pdbNames: List[str]
         protDf = pdbDf[pdbDf["RES_NAME"].isin(aminoAcidResNames)]
         ## initialise an empty dict to store missing sidechains
         ## loop through chains and residues
-        for chainId, chainDf in protDf.groupby(f"CHAIN_ID"):
-            for resId, resDf in chainDf.groupby(f"RES_ID"):
+        for chainId, chainDf in protDf.groupby("CHAIN_ID"):
+            for resId, resDf in chainDf.groupby("RES_ID"):
                 ## get residue name of this residue
                 resName: str = resDf["RES_NAME"].iloc[0]
                 correctHeavyAtomCount = heavySideChainAtomCounts.get(resName, None)
@@ -285,13 +278,16 @@ def check_for_missing_sidechains(pdbDfs: List[pd.DataFrame], pdbNames: List[str]
                 ## get atom names of this residue
                 resAtomNames: List[str] = resDf["ATOM_NAME"].tolist()
                 ## exclude hydrogen atoms
-                heavyAtomNames: List[str] = [atom for atom in resAtomNames if not atom.startswith(f"H")]
-                ## exclude backbone atoms
-                sideChainAtoms: List[str] = list(set([atom for atom in heavyAtomNames if atom not in backboneAtoms ]))
+                heavyAtomNames: List[str] = [atom for atom in resAtomNames if not atom.startswith("H")]
+                ## exclude backbone atoms (capping groups have no backbone, so their counts cover all heavy atoms)
+                if resName in {"ACE", "NME", "NHE"}:
+                    sideChainAtoms: List[str] = list(set(heavyAtomNames))
+                else:
+                    sideChainAtoms: List[str] = list(set([atom for atom in heavyAtomNames if atom not in backboneAtoms ]))
                 ## check if number of heavy sidechain atoms matches expected value
                 if  len(sideChainAtoms) != correctHeavyAtomCount:
                     problemPdbs.append(pdbName)
-    return problemPdbs
+    return list(dict.fromkeys(problemPdbs))
 
 
 #################################################################################################
@@ -300,11 +296,11 @@ def check_for_broken_chains(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -> 
     Check for broken chains in the protein dataframe.
     
     Args:
-        pdbDfs List[pd.DataFrame]: The protein dataframe.
+        pdbDfs (List[pd.DataFrame]): The pdb dataframes, one per input PDB file.
+        pdbNames (List[str]): The names of the PDB files, in the same order as pdbDfs.
 
     Returns:
-        Tuple[bool, Optional[Dict[str, List[str]]]: A tuple containing a boolean indicating if broken chains were found,
-        and a dictionary with chain IDs as keys and a list of broken residues or a specific message as values.
+        List[str]: The names of PDB files containing protein chains with non-consecutive residue numbering.
     """
     aminoAcidResNames = drListInitiator.get_amino_acid_residue_names()
     problemPdbs: List = []
@@ -312,7 +308,7 @@ def check_for_broken_chains(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -> 
         # Filter only the protein part of the dataframe
         protDf: pd.DataFrame = pdbDf[pdbDf["RES_NAME"].isin(aminoAcidResNames)]
         ## loop through chains
-        for chainId, chainDf in protDf.groupby(f"CHAIN_ID"):
+        for chainId, chainDf in protDf.groupby("CHAIN_ID"):
             ## get residue IDs
             resIds = chainDf["RES_ID"].unique().tolist()
             # Look for non-consecutive residue numbering
@@ -320,7 +316,7 @@ def check_for_broken_chains(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -> 
             ## update dict if needed
             if not isConsecutive:
                 problemPdbs.append(pdbName)
-    return problemPdbs
+    return list(dict.fromkeys(problemPdbs))
 #################################################################################################
 def check_for_termini_in_chain_middles(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -> List[str]:
     aminoAcidResNames = drListInitiator.get_amino_acid_residue_names()
@@ -329,7 +325,7 @@ def check_for_termini_in_chain_middles(pdbDfs: List[pd.DataFrame], pdbNames: Lis
         # Filter only the protein part of the dataframe
         protDf: pd.DataFrame = pdbDf[pdbDf["RES_NAME"].isin(aminoAcidResNames)]
         ## loop through chains
-        for chainId, chainDf in protDf.groupby(f"CHAIN_ID"):
+        for chainId, chainDf in protDf.groupby("CHAIN_ID"):
         # Look for termini in the middle of chains
             lastResIdInChain = chainDf["RES_ID"].to_list()[-1]
             residuesWithTerminalOxygenDf = chainDf[chainDf["ATOM_NAME"] == "OXT"]
@@ -337,7 +333,7 @@ def check_for_termini_in_chain_middles(pdbDfs: List[pd.DataFrame], pdbNames: Lis
             if len(middleWithTerminalOxygenDf) > 0:
                 problemPdbs.append(pdbName)
 
-    return problemPdbs
+    return list(dict.fromkeys(problemPdbs))
 #################################################################################################
 
 def are_consecutive(intList: List[int]) -> bool:
@@ -368,11 +364,11 @@ def check_for_duplicate_atoms(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -
     Checks for multiple conformers in a pdb dataframe.
 
     Args:
-        pdbDf (pd.DataFrame): The pdb dataframe.
+        pdbDfs (List[pd.DataFrame]): The pdb dataframes, one per input PDB file.
+        pdbNames (List[str]): The names of the PDB files, in the same order as pdbDfs.
 
     Returns:
-        Tuple[bool, Optional[Dict[str, List[str]]]]: A tuple containing a boolean indicating if multiple conformers were found,
-        and a dictionary with the residue IDs of the residues with multiple conformers and a list of the duplicated atoms.
+        List[str]: The names of PDB files containing amino acid residues with duplicated atom names.
     """
     # Initialize lists
     aminoAcidResNames = drListInitiator.get_amino_acid_residue_names()
@@ -380,8 +376,8 @@ def check_for_duplicate_atoms(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -
     problemPdbs: List = []
     for pdbDf, pdbName in zip(pdbDfs, pdbNames):
         # Loop through chains and residues in the pdb dataframe
-        for chainId, chainDf in pdbDf.groupby(f"CHAIN_ID"):
-            for resId, resDf in chainDf.groupby(f"RES_ID"):
+        for chainId, chainDf in pdbDf.groupby("CHAIN_ID"):
+            for resId, resDf in chainDf.groupby("RES_ID"):
                 # Get residue name of this residue
                 resName: str = resDf["RES_NAME"].tolist()[0]
                 
@@ -401,7 +397,7 @@ def check_for_duplicate_atoms(pdbDfs: List[pd.DataFrame], pdbNames: List[str]) -
                 # If there are duplicated atoms, add the residue ID and duplicated atoms to the dictionary
                 if len(duplicatedAtoms) > 0:
                     problemPdbs.append(pdbName)
-    return problemPdbs
+    return list(dict.fromkeys(problemPdbs))
 
 #################################################################################
 if __name__ == "__main__":

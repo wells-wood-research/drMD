@@ -5,8 +5,8 @@ from shutil import copy, rmtree
 
 ## drMD LIBRARIES
 from ExaminationRoom import drLogger, drClusterizer
-from ExaminationRoom.drFullReport import full_report_handler
-from UtilitiesCloset import drSelector, drListInitiator
+from ExaminationRoom.drFullReport import full_report_handler, load_report_builder
+from UtilitiesCloset import drSelector, drListInitiator, drMethodsWriter
 
 ## PDB // DATAFRAME UTILS
 from pdbUtils import pdbUtils
@@ -71,9 +71,10 @@ def collate_vitals_reports(batchConfig: Dict) -> None:
     os.makedirs(vitalsDir, exist_ok=True)
 
     notRunDirs = drListInitiator.get_not_a_run_dir()
+    reportBuilder = load_report_builder()
 
     for systemName in os.listdir(outDir):
-        if systemName in notRunDirs:
+        if systemName in notRunDirs or systemName.startswith("00_"):
             continue
 
         systemDir = p.join(outDir, systemName)
@@ -86,7 +87,16 @@ def collate_vitals_reports(batchConfig: Dict) -> None:
 
             vitalsHtml: FilePath = p.join(systemDir, stepName, "vitals_report.html")
             if p.isfile(vitalsHtml):
-                copy(vitalsHtml, p.join(vitalsDir, f"{systemName}_{stepName}_vitals.html"))
+                ## copy the page with the plots, CSV and stylesheet it links to, so the copy works on its own:
+                ## 00_vitals_reports/<system>_<step>_vitals.html + <system>_<step>_files/ + assets/
+                reportName: str = f"{systemName}_{stepName}"
+                filesDir: DirectoryPath = p.join(vitalsDir, f"{reportName}_files")
+                if p.isdir(filesDir):
+                    rmtree(filesDir)
+                reportBuilder.export_report_page(vitalsHtml,
+                                                 p.join(vitalsDir, f"{reportName}_vitals.html"),
+                                                 filesDir,
+                                                 p.join(vitalsDir, "assets"))
 
 
 ######################################################################################################
@@ -108,7 +118,7 @@ def cluster_handler(batchConfig: Dict) -> None:
     if not "clusterInfo" in aftercareInfo:
         return
     ## let user know what's going on
-    drLogger.log_info(f"Performing clustering on MD trajectories...", True)
+    drLogger.log_info("Performing clustering on MD trajectories...", True)
     ## get clusterInfo dict
     clusterInfo: Dict = aftercareInfo["clusterInfo"]
     ## run clustering
@@ -153,13 +163,13 @@ def endpoint_handler(batchConfig: Dict) -> None:
         return
     ## get endpoint PDB files
     endpointPdbs: List[Union[PathLike, str]] = get_endpoint_pdbs(endpointInfo, pathInfo)
-    ## postprocess endpoint PDB files
-    ## remove atoms from cluster PDBS files as instructed
+    ## collect endpoint PDB files and put them in one directory per step
+    ## NOTE: copy first, so that atom removal never edits the originals in the step directories
+    collatedPdbs: List[FilePath] = collate_pdbs(endpointPdbs, pathInfo)
+    ## postprocess the collated copies of the endpoint PDB files
     removeAtoms = endpointInfo.get("removeAtoms", False)
     if removeAtoms:
-        remove_atoms_from_pdbs(endpointPdbs, removeAtoms)
-    ## collect endpoint PDB files and put them in one directory per step
-    collate_pdbs(endpointPdbs, pathInfo)
+        remove_atoms_from_pdbs(collatedPdbs, removeAtoms)
 
 
 ######################################################################################################
@@ -186,7 +196,7 @@ def directory_cleanup_handler(batchConfig: dict) -> None:
         remove_siulation_directories(batchConfig)
         return
     ## remove any specified step directories
-    ## NOTE this can be useful to delete prep / equiibriation directories to save storage space
+    ## NOTE this can be useful to delete prep / equilibration directories to save storage space
     removeStepDirs = aftercareInfo.get("removeStepDirs", False)
     if removeStepDirs:
         remove_step_directories(batchConfig, removeStepDirs)
@@ -199,12 +209,13 @@ def remove_step_directories(batchConfig: dict, stepsToRemove: list) -> None:
 
     Args:
         batchConfig (dict): The batch configuration dictionary.
+        stepsToRemove (list): The names of the step directories to remove for each system.
 
     Returns:
         None
     """
     ## let user know what we are doing
-    drLogger.log_info(f"Removing specified simulation directories", True)
+    drLogger.log_info("Removing specified simulation directories", True)
 
     ## unpack batchConfig
     inputDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
@@ -237,7 +248,7 @@ def remove_siulation_directories(batchConfig: dict) -> None:
         None
     """
     ## let user know what we are doing
-    drLogger.log_info(f"Removing all simulation directories", True)
+    drLogger.log_info("Removing all simulation directories", True)
 
     ## unpack batchConfig
     inputDir = batchConfig["pathInfo"]["inputDir"]
@@ -252,7 +263,7 @@ def remove_siulation_directories(batchConfig: dict) -> None:
 
 
 ######################################################################################################
-def collate_pdbs(pdbFiles: List[FilePath], pathInfo: Dict) -> None:
+def collate_pdbs(pdbFiles: List[FilePath], pathInfo: Dict) -> List[FilePath]:
     """
     Moves pdb files in a list into per-step directories, outside of individual simulation directories
 
@@ -261,17 +272,19 @@ def collate_pdbs(pdbFiles: List[FilePath], pathInfo: Dict) -> None:
         pathInfo (Dict): The path information dictionary.
 
     Returns:
-        None
+        collatedPdbs (List[FilePath]): paths of the copied PDB files
     """
     ## let user know what we are doing
     drLogger.log_info(f"Collating {len(pdbFiles)} PDB files into per-step directories", True)
 
-    ## for each pdb file, move it to its per-step directory
+    collatedPdbs: List[FilePath] = []
+    ## for each pdb file, copy it to its per-step directory
     for pdbFile in pdbFiles:
         stepName = p.basename(p.dirname(pdbFile))
         stepCollateDir = p.join(pathInfo["outputDir"], "00_collated_pdbs", stepName)
         os.makedirs(stepCollateDir, exist_ok=True)
-        copy(pdbFile, stepCollateDir)
+        collatedPdbs.append(copy(pdbFile, stepCollateDir))
+    return collatedPdbs
 
 
 ######################################################################################################
@@ -288,14 +301,15 @@ def get_endpoint_pdbs(endPointInfo: Dict, pathInfo: Dict) -> List[FilePath]:
 
     """
     ## let user know what we are doing
-    drLogger.log_info(f"Getting endpoint PDB files", True)
+    drLogger.log_info("Getting endpoint PDB files", True)
 
     ## unpack pathInfo
     outDir: DirectoryPath = pathInfo["outputDir"]
     ## create list of directories that are made by drMD - we don't want to look inside these
     notRunDirs = drListInitiator.get_not_a_run_dir()
     ## create a list of all run directories
-    runDirs: List[DirectoryPath] = [p.join(outDir, dir) for dir in os.listdir(outDir) if dir not in notRunDirs]
+    runDirs: List[DirectoryPath] = [p.join(outDir, dir) for dir in os.listdir(outDir)
+                                    if dir not in notRunDirs and p.isdir(p.join(outDir, dir))]
     ## create a list of step directories that we want to look for endpoint pdb files in
     stepDirs: List[DirectoryPath] = [
         p.join(runDir, stepDir)
@@ -304,11 +318,12 @@ def get_endpoint_pdbs(endPointInfo: Dict, pathInfo: Dict) -> List[FilePath]:
         if p.isdir(p.join(runDir, stepDir))
     ]
     ## create a list of endpoint pdb files
+    ## NOTE: drSim writes the endpoint as <runDirName>.pdb; other PDBs in the step dir
+    ##       (e.g. trajectory.pdb, the DCD topology) must not be collected
     endpointPdbs: List[FilePath] = [
-        p.join(stepDir, stepPdb)
+        p.join(stepDir, f"{p.basename(p.dirname(stepDir))}.pdb")
         for stepDir in stepDirs
-        for stepPdb in os.listdir(stepDir)
-        if p.splitext(stepPdb)[1] == ".pdb"
+        if p.isfile(p.join(stepDir, f"{p.basename(p.dirname(stepDir))}.pdb"))
     ]
     return endpointPdbs
 
@@ -319,17 +334,17 @@ def remove_atoms_from_pdbs(
     removeAtoms: List[Dict]) -> None:
     """
     Removes atoms from a PDB file based on a selection
-    This functoin is used to remove atoms from cluster and endpoint PDB files
+    This function is used to remove atoms from cluster and endpoint PDB files
 
     Args:
         pdbFiles (List[Union[PathLike, str]]): The PDB files to remove atoms from
-        removeAtomsSelections (List[Dict]): The atom selections to remove
+        removeAtoms (List[Dict]): The atom selections to remove, each a dict with a "selection" key
 
     Returns:
         None
     """
 
-    drLogger.log_info(f"Removing atoms from pdb files...", True)
+    drLogger.log_info("Removing atoms from pdb files...", True)
 
     removeAtomsSelections = [sele["selection"] for sele in removeAtoms]
 
@@ -341,6 +356,6 @@ def remove_atoms_from_pdbs(
         for removeAtomsSelection in removeAtomsSelections:
             indexesToRemove.extend(drSelector.get_atom_indexes(removeAtomsSelection, pdbFile))
         droppedDf = pdbDf.drop(indexesToRemove)
-        pdbUtils.df2pdb(droppedDf, pdbFile)
+        drSelector.write_pdb_df(droppedDf, pdbFile)
 
 

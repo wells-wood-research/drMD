@@ -2,13 +2,9 @@
 import os
 from os import path as p
 import pandas as pd
-import numpy as np
 from functools import wraps
-import textwrap
-from textwrap import fill
 import sys
 from shutil import move
-import shutil
 import warnings
 from scipy.stats import linregress
 import re
@@ -17,69 +13,45 @@ import re
 import matplotlib.pyplot as plt
 import matplotlib
 matplotlib.use("Agg")
-from matplotlib.ticker import MaxNLocator
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 
 ## PDF LIBS
 from jinja2 import Environment, FileSystemLoader
-from weasyprint import HTML, CSS
 
 ## MDTRAJ AND MDANALYSIS LIBRARIES
-import mdtraj as md
 import MDAnalysis as mda
-from MDAnalysis.analysis import rms
 
 ## drMD LIBRARIES
-from ExaminationRoom import drLogger
-from UtilitiesCloset import drSplicer, drSelector, drMethodsWriter
+from ExaminationRoom import drLogger, drReportAssets
+from UtilitiesCloset import drSplicer, drMethodsWriter
 from ExaminationRoom.drRMSD import main as drRMSD
 
 
 ## CLEAN CODE
-from typing import Dict, Tuple, List
+from typing import Dict, Tuple
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 
 ## PDB // DATAFRAME UTILS
-from pdbUtils import pdbUtils
 
 ## DISABLE WARNINGS
-import logging
-logging.getLogger('weasyprint').setLevel(logging.ERROR)
 warnings.filterwarnings('ignore')
 
 REPORT_PLOT_HEIGHT = 780
-REPORT_PLOT_WIDTH = "100%"
-
-
-def _wrap_plotly_html_fragment(plot_html: str) -> str:
-    """Wrap a Plotly div/script fragment in a marginless full-size HTML page."""
-    return (
-        "<!DOCTYPE html>\n"
-        "<html><head><meta charset=\"utf-8\">"
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        "<style>"
-        f"html,body{{margin:0;padding:0;width:{REPORT_PLOT_WIDTH};height:{REPORT_PLOT_HEIGHT}px;min-height:{REPORT_PLOT_HEIGHT}px;overflow:hidden;background:#021108;}}"
-        f"#plot-root{{width:{REPORT_PLOT_WIDTH};height:{REPORT_PLOT_HEIGHT}px;min-height:{REPORT_PLOT_HEIGHT}px;}}"
-        f"#plot-root .plotly-graph-div{{width:{REPORT_PLOT_WIDTH}!important;height:{REPORT_PLOT_HEIGHT}px!important;min-height:{REPORT_PLOT_HEIGHT}px!important;}}"
-        "</style></head><body><div id=\"plot-root\">"
-        f"{plot_html}"
-        "</div></body></html>"
-    )
-
-
-def _copy_shared_css(output_dir: str, css_files: list[str]) -> None:
-    """Copy shared CSS assets next to generated reports so they can be loaded by URL."""
-    base_dir = p.dirname(__file__)
-    output_path = p.abspath(output_dir)
-    os.makedirs(output_path, exist_ok=True)
-    for css_name in css_files:
-        source_path = p.join(base_dir, css_name)
-        target_path = p.join(output_path, css_name)
-        if p.isfile(source_path):
-            shutil.copy2(source_path, target_path)
 
 ######################################################################
+
+## Channel colours for each vitals metric, like the traces on a patient monitor
+VITALS_TRACE_COLORS: dict = {
+    "Potential Energy (kJ/mole)": "#39ff7a",
+    "Kinetic Energy (kJ/mole)": "#33e6ff",
+    "Total Energy (kJ/mole)": "#ffe14d",
+    "Temperature (K)": "#ffa53d",
+    "Box Volume (nm^3)": "#ff5cf0",
+    "Density (g/mL)": "#ff7f50",
+    "Backbone RMSD (Angstrom)": "#ff9ecf",
+}
+
+
 def check_vitals(simDir: DirectoryPath,
                   vitalsFiles: Dict[str, FilePath]) -> None:
     """
@@ -97,7 +69,7 @@ def check_vitals(simDir: DirectoryPath,
         simDir (DirectoryPath): The directory of the simulation
         vitalsFiles (Dict[str, FilePath]): A dictionary of the vitals files
     """
-    drLogger.log_info(f"Checking vitals...", True)
+    drLogger.log_info("Checking vitals...", True)
     ## read OpenMM reporters into dataframes
     vitalsDf: pd.DataFrame = pd.read_csv(vitalsFiles["vitals"])
     progressDf: pd.DataFrame = pd.read_csv(vitalsFiles["progress"])
@@ -119,10 +91,12 @@ def check_vitals(simDir: DirectoryPath,
 
     ## chunk dataframes into 1 ns blocks
     chunkedDfs: pd.DataFrame = chunk_dataframe_by_timestep(smoothedDf, 1000)
-    ## check for convergance for each chunk
+    ## check for convergence for each chunk
     propertiesConvergedInfo, plottingData = check_convergance_chunks(chunkedDfs)
     ## decide whether a property has converged
     converganceDiagnosis: Dict[str, str] = diagnose_convergance(propertiesConvergedInfo)
+    ## tidy up reporters first, so the report links to each CSV where it will stay
+    tidy_up(simDir)
     ## plot all traces with line-of-best-fit for each property
     create_vitals_html(
         simDir=simDir,
@@ -134,8 +108,6 @@ def check_vitals(simDir: DirectoryPath,
     )
 
     drRMSD(simDir)
-    ## tidy up reporters to avoid clutter
-    tidy_up(simDir)
 
     drMethodsWriter.add_analysis_step_to_log("vitals")
     drMethodsWriter.add_parameter_to_analysis_log("vitals", "stepName", "all")
@@ -147,8 +119,13 @@ def create_vitals_html(simDir, vitalsDf, progressDf, smoothedDf, plottingData, c
     """
     Uses Jinja2 and Plotly to create an interactive vitals report HTML.
 
-    Args:   
+    Args:
         simDir (DirectoryPath): The directory of the simulation
+        vitalsDf (pd.DataFrame): The raw vitals dataframe (RMSD, energies and properties over time)
+        progressDf (pd.DataFrame): The progress reporter dataframe, used to extract time data
+        smoothedDf (pd.DataFrame): The smoothed vitals dataframe, plotted alongside the raw data
+        plottingData (dict): Per-metric plotting data from the convergence check; its keys set which metrics are plotted
+        converganceDiagnosis (Dict[str, str]): The convergence diagnosis for each metric
     """
     ## get the instruments directory path
     instrumentsDir: DirectoryPath = p.dirname(__file__)
@@ -161,7 +138,8 @@ def create_vitals_html(simDir, vitalsDf, progressDf, smoothedDf, plottingData, c
     metricOrder = list(plottingData.keys())
     plotDir = p.join(simDir, "00_plotly_plots")
     os.makedirs(plotDir, exist_ok=True)
-    _copy_shared_css(simDir, ["report_theme.css"])
+    assetsDir = drReportAssets.assets_dir_for_step(simDir)
+    cssHref = drReportAssets.copy_report_css(simDir)
     metricPlots = []
     for metric_name in metricOrder:
         metricFigure = build_vitals_metric_figure(
@@ -173,23 +151,13 @@ def create_vitals_html(simDir, vitalsDf, progressDf, smoothedDf, plottingData, c
         )
         safeMetricName = re.sub(r"[^A-Za-z0-9_.-]+", "_", metric_name).strip("_") or "metric"
         plotPath = p.join(plotDir, f"vitals_{safeMetricName}_plot.html")
-        plotHtml = metricFigure.to_html(
-            full_html=False,
-            include_plotlyjs="cdn",
-            config={
-                "responsive": True,
-                "displaylogo": False,
-                "scrollZoom": True,
-            },
-        )
-        plotHtml = _wrap_plotly_html_fragment(plotHtml)
-        with open(plotPath, "w", encoding="utf-8") as plotFile:
-            plotFile.write(plotHtml)
+        drReportAssets.write_plotly_figure(metricFigure, plotPath, assetsDir)
 
         metricPlots.append({
             "label": metric_name,
             "diagnosis": converganceDiagnosis.get(metric_name, "N/A"),
             "plotPath": p.relpath(plotPath, simDir),
+            "color": VITALS_TRACE_COLORS.get(metric_name, "#39ff7a"),
         })
 
     timeDataDf = extract_time_data(vitalsDf, progressDf)
@@ -201,17 +169,16 @@ def create_vitals_html(simDir, vitalsDf, progressDf, smoothedDf, plottingData, c
         for _, row in timeDataDf.iterrows()
     ]
 
-    vitalsCsvName = "vitals_report.csv"
-    vitalsCsvPath = p.join(simDir, vitalsCsvName)
+    vitalsCsvPath = drReportAssets.find_reporter_file(simDir, "vitals_report.csv")
+    vitalsCsvLink = p.relpath(vitalsCsvPath, simDir).replace(os.sep, "/") if vitalsCsvPath else None
 
     context = {
+        "cssHref": cssHref,
         "vitals_data": {
             "systemName": systemName,
             "stepName": stepName,
             "nFrames": len(vitalsDf),
-            "reportPath": vitalsCsvName,
-            "reportName": vitalsCsvName,
-            "reportCsvLink": vitalsCsvName if p.isfile(vitalsCsvPath) else None,
+            "reportCsvLink": vitalsCsvLink,
             "metricPlots": metricPlots,
             "timeSummaryRows": timeSummaryRows,
         }
@@ -225,131 +192,13 @@ def create_vitals_html(simDir, vitalsDf, progressDf, smoothedDf, plottingData, c
     drLogger.log_info(f"Created vitals report HTML: {outHtml}", True)
 
 
-def build_vitals_trace_figure(vitalsDf: pd.DataFrame,
-                              smoothedDf: pd.DataFrame,
-                              plottingData: dict,
-                              converganceDiagnosis: dict):
-    """
-    Builds the interactive Plotly figure for all vitals traces.
-    """
-    metricOrder = list(plottingData.keys())
-
-    if not metricOrder:
-        fig = go.Figure()
-        fig.update_layout(
-            template="plotly_dark",
-            title="Vitals Traces",
-            height=400,
-        )
-        fig.add_annotation(
-            text="No vitals trace data available.",
-            x=0.5,
-            y=0.5,
-            xref="paper",
-            yref="paper",
-            showarrow=False,
-        )
-        return fig
-
-    traceColors: dict = {
-        "Potential Energy (kJ/mole)": "#00FF00",
-        "Kinetic Energy (kJ/mole)": "#00FFFF",
-        "Total Energy (kJ/mole)": "#FFFF00",
-        "Temperature (K)": "#FFA500",
-        "Box Volume (nm^3)": "#FF00FF",
-        "Density (g/mL)": "#FF7F50",
-        "Backbone RMSD (Angstrom)": "#FFC0CB",
-    }
-
-    subplotTitles = [f"{columnName}<br>{converganceDiagnosis.get(columnName, 'N/A')}" for columnName in metricOrder]
-    fig = make_subplots(
-        rows=len(metricOrder),
-        cols=1,
-        shared_xaxes=True,
-        vertical_spacing=0.02,
-        subplot_titles=subplotTitles,
-    )
-
-    timeValues = vitalsDf["Time (ps)"]
-
-    for rowIndex, columnName in enumerate(metricOrder, start=1):
-        traceColor = traceColors.get(columnName, "#00FF00")
-
-        fig.add_trace(
-            go.Scatter(
-                x=timeValues,
-                y=vitalsDf[columnName],
-                mode="lines",
-                line=dict(color=traceColor, width=1),
-                opacity=0.35,
-                name=f"{columnName} raw",
-                hovertemplate=f"{columnName} raw<br>Time: %{{x:.2f}} ps<br>Value: %{{y:.2f}}<extra></extra>",
-                showlegend=False,
-            ),
-            row=rowIndex,
-            col=1,
-        )
-
-        fig.add_trace(
-            go.Scatter(
-                x=timeValues,
-                y=smoothedDf[columnName],
-                mode="lines",
-                line=dict(color=traceColor, width=2.5),
-                name=f"{columnName} smoothed",
-                hovertemplate=f"{columnName} smoothed<br>Time: %{{x:.2f}} ps<br>Value: %{{y:.2f}}<extra></extra>",
-                showlegend=False,
-            ),
-            row=rowIndex,
-            col=1,
-        )
-
-        for bestFitLine in plottingData[columnName].values():
-            bestFitTrace = bestFitLine["dy/dx"] * bestFitLine["Time (ps)"] + bestFitLine["intercept"]
-            fig.add_trace(
-                go.Scatter(
-                    x=bestFitLine["Time (ps)"],
-                    y=bestFitTrace,
-                    mode="lines",
-                    line=dict(color="#F5F5F5", width=1, dash="dash"),
-                    opacity=0.55,
-                    hoverinfo="skip",
-                    showlegend=False,
-                ),
-                row=rowIndex,
-                col=1,
-            )
-
-        fig.update_yaxes(title_text=columnName, row=rowIndex, col=1, automargin=True)
-
-    fig.update_xaxes(title_text="Time (ps)", row=len(metricOrder), col=1)
-    fig.update_layout(
-        template="plotly_dark",
-        title="Vitals Traces",
-        height=max(1800, 240 * len(metricOrder)),
-        margin=dict(l=70, r=30, t=90, b=60),
-        hovermode="x unified",
-        showlegend=False,
-    )
-
-    return fig
-
-
 def build_vitals_metric_figure(vitalsDf: pd.DataFrame,
                               smoothedDf: pd.DataFrame,
                               plottingData: dict,
                               metricName: str,
                               diagnosis: str):
     """Build a separate Plotly figure for one vitals metric."""
-    traceColors: dict = {
-        "Potential Energy (kJ/mole)": "#00FF00",
-        "Kinetic Energy (kJ/mole)": "#00FFFF",
-        "Total Energy (kJ/mole)": "#FFFF00",
-        "Temperature (K)": "#FFA500",
-        "Box Volume (nm^3)": "#FF00FF",
-        "Density (g/mL)": "#FF7F50",
-        "Backbone RMSD (Angstrom)": "#FFC0CB",
-    }
+    traceColors: dict = VITALS_TRACE_COLORS
 
     fig = go.Figure()
     timeValues = vitalsDf["Time (ps)"]
@@ -407,41 +256,6 @@ def build_vitals_metric_figure(vitalsDf: pd.DataFrame,
     return fig
 
 
-def build_time_summary_figure(vitalsDf: pd.DataFrame, progressDf: pd.DataFrame):
-    """
-    Builds a Plotly table summarizing the timing information for the run.
-    """
-    timeDataDf: pd.DataFrame = extract_time_data(vitalsDf, progressDf)
-
-    fig = go.Figure(
-        data=[
-            go.Table(
-                header=dict(
-                    values=["Metric", "Value"],
-                    fill_color="#444444",
-                    font=dict(color="#00FF00", size=14),
-                    align="left",
-                ),
-                cells=dict(
-                    values=[timeDataDf["index"].tolist(), timeDataDf["Value"].tolist()],
-                    fill_color="#2a2a2a",
-                    font=dict(color="#f0f0f0", size=13),
-                    align="left",
-                    height=34,
-                ),
-            )
-        ]
-    )
-
-    fig.update_layout(
-        template="plotly_dark",
-        title="Run Time Summary",
-        margin=dict(l=20, r=20, t=70, b=20),
-        height=REPORT_PLOT_HEIGHT,
-    )
-
-    return fig
-
 ###############################################################################################
 
 def smooth_data(vitalsDf: pd.DataFrame, windowSize = 1000) -> pd.DataFrame:
@@ -466,69 +280,6 @@ def smooth_data(vitalsDf: pd.DataFrame, windowSize = 1000) -> pd.DataFrame:
 
     return smoothedDf
 ###############################################################################################
-def plot_system_info(systemName: str, stepName: str, outDir):
-    """
-    Plots system information into a table
-    
-    Args:
-        systemName (str): The name of the system
-        stepName (str): The name of the step
-        outDir (str): The output directory
-    """
-
-    # Set up plot size and convert cm to inches
-    widthInch: float = 25 / 2.54
-    heightInch: float = 3 / 2.54  # Increased height for wrapping
-
-    # Prepare data for a three-column table
-    data = [
-        ["VITALS", "SYSTEM NAME", "STEP NAME"],
-        ["REPORT", systemName, stepName]
-    ]
-
-    # Set up plot
-    fig, ax = plt.subplots(figsize=(widthInch, heightInch))
-    fig.patch.set_facecolor('#1a1a1a')  # Much darker grey
-    ax.axis('off')
-    
-    # Create the table
-    table = ax.table(cellText=data,
-                      cellLoc='left', loc='center',
-                      colWidths=[0.2, 0.4, 0.4])
-    table.auto_set_font_size(False)
-
-    # Adjust font size and row height
-    for (i, j), cell in table.get_celld().items():
-        if i == 0:  # Header row
-            if j == 0:  # "VITALS"
-                cell.get_text().set_fontsize(26)
-            else:
-                cell.get_text().set_fontsize(10)
-
-            cell.set_height(0.25)
-        else:  # Data row
-            if j == 0:  # "REPORT"
-                cell.get_text().set_fontsize(26)
-            else:
-                cell.get_text().set_fontsize(16)
-                # Wrap text for systemName and stepName
-                cell.get_text().set_text(fill(data[i][j],30))
-            cell.set_height(0.4)
-
-
-        cell.set_edgecolor('none')  # Disable edges
-        cell.set_facecolor('#1a1a1a')
-        cell.get_text().set_color("yellow")
-
-    # Adjust layout to fill space
-    plt.subplots_adjust(left=0, right=1, top=1, bottom=0)
-
-    # Save the plot as a PNG image with reduced border
-    savePng = p.join(outDir, "systemInfo.png")
-    plt.savefig(savePng, bbox_inches="tight", pad_inches=0, facecolor='#1a1a1a', dpi=300)
-    plt.close()
-
-    return savePng
 ###############################################################################################
 def diagnose_convergance(propertiesConvergedInfo) -> Dict[str, str]:
     """
@@ -581,7 +332,7 @@ def check_convergance_chunks(chunkedDfs: list) -> Tuple[dict,dict]:
     """
 
 
-    ## initiate a dict of gradiant tolerances for simulation properties
+    ## initiate a dict of gradient tolerances for simulation properties
     ##TODO: maybe tweak these...
     columnToleranceInfo: dict = {
                 "Potential Energy (kJ/mole)": {"gradientTol": 1000, "unit": "kJ/mole"},
@@ -613,7 +364,7 @@ def check_convergance_chunks(chunkedDfs: list) -> Tuple[dict,dict]:
             ## get slope per nanosecond
             slopePerNs = slope * 1000
             ## check if the slope is within the tolerance
-            if slopePerNs > columnToleranceInfo[columnName]["gradientTol"]:
+            if abs(slopePerNs) > columnToleranceInfo[columnName]["gradientTol"]:
                 chunkConverged = False
             else:
                 chunkConverged = True
@@ -673,7 +424,6 @@ def calculate_line_of_best_fit(x, y):
     return slope, intercept, r_squared
 
 
-
 ######################################################################
 def tidy_up(simDir: DirectoryPath):
     """
@@ -692,6 +442,41 @@ def tidy_up(simDir: DirectoryPath):
 
     plt.close("all")
 ######################################################################
+def run_step_reports(simDir: DirectoryPath, sim: Dict, config: Dict) -> None:
+    """
+    Runs the step-specific reports once the vitals check has finished:
+        - Free energy report for metadynamics (META) steps
+        - CCS report for steps listed in aftercareInfo -> ccsReporterInfo -> steps
+
+    Args:
+        simDir (DirectoryPath): The directory of the simulation
+        sim (Dict): The simulationInfo entry for this step
+        config (Dict): The per-protein config dictionary
+    """
+    stepName: str = sim["stepName"]
+
+    ## free energy report for metadynamics steps
+    if str(sim.get("simulationType", "")).upper() == "META":
+        from ExaminationRoom.drFreeEnergyReport import create_free_energy_report
+        create_free_energy_report(simDir, sim)
+
+    ## CCS report, if this step is listed under aftercareInfo -> ccsReporterInfo -> steps
+    ccsReporterInfo: Dict = config.get("aftercareInfo", {}).get("ccsReporterInfo", {})
+    if ccsReporterInfo and stepName in ccsReporterInfo.get("steps", []):
+        from ExaminationRoom import drCollision
+        proteinDir: DirectoryPath = p.dirname(simDir)
+        drCollision.calculate_ccs_for_protein((
+            p.basename(proteinDir),
+            config,
+            p.dirname(proteinDir),
+            ccsReporterInfo["model"],
+            ccsReporterInfo["gas"],
+            ccsReporterInfo["stride"],
+            [stepName],
+            ccsReporterInfo.get("visualiseRepresentation"),
+        ))
+        drCollision.log_ccs_to_methods(ccsReporterInfo, ccsReporterInfo["steps"])
+######################################################################
 def check_up_handler():
     """
     Decorator for the check_up function
@@ -703,6 +488,15 @@ def check_up_handler():
         @wraps(simulationFunction)
         def wrapper(*args, **kwargs):
             saveFile: FilePath = simulationFunction(*args, **kwargs)
+            ## merge partial outputs from firstAid / resumed runs
+            ## NOTE: errors here must propagate - drFirstAid relies on the merged outputs
+            merge_partial_trajectories(simInfo=kwargs["sim"],
+                                       outDir=kwargs["outDir"],
+                                       pdbFile=kwargs["refPdb"],
+                                       config=kwargs["config"])
+            ## the simulation itself has finished successfully:
+            ## failures in the post-simulation checkup / analysis are logged, never raised,
+            ## so that drFirstAid does not mistake them for a crash and re-run the simulation
             try:
                 vitalsFiles, simDir = find_vitals_files(simInfo=kwargs["sim"],
                                                      outDir=kwargs["outDir"], 
@@ -713,13 +507,38 @@ def check_up_handler():
                             vitalsFiles = vitalsFiles)
             except FileNotFoundError as e:
                 drLogger.log_info(f"Error running checkup: File not found: {e}", True, True)
-                raise e
+                return saveFile
             except Exception as e:
                 drLogger.log_info(f"Error running checkup: {e}", True,True)
-                raise e
+            ## reports should never trigger a firstAid retry of the simulation
+            try:
+                run_step_reports(simDir = p.join(kwargs["outDir"], kwargs["sim"]["stepName"]),
+                                 sim = kwargs["sim"],
+                                 config = kwargs["config"])
+            except Exception as e:
+                drLogger.log_info(f"Error running step reports: {e}", True, True)
             return saveFile
         return wrapper
     return decorator
+######################################################################
+def merge_partial_trajectories(simInfo: Dict,
+                               outDir: DirectoryPath,
+                               pdbFile: FilePath,
+                               config: Dict) -> DirectoryPath:
+    """
+    Merges partial outputs (from firstAid retries / resumed runs) if more than one trajectory exists.
+    Errors are NOT caught here: drFirstAid relies on this merge.
+    """
+    simDir: DirectoryPath = p.join(outDir, simInfo["stepName"])
+    ## check to see if multiple partial trajectories exist
+    trajectoryDcds: list = [p.join(simDir, file) for file in os.listdir(simDir) if file.endswith(".dcd")]
+    ## if more than one trajectory is found, merge partial outputs before running the health check
+    if len(trajectoryDcds) > 1:
+        drSplicer.merge_partial_outputs(simDir = simDir,
+                                            pdbFile=pdbFile,
+                                            config=config,
+                                            simInfo = simInfo)
+    return simDir
 ######################################################################
 def find_vitals_files(simInfo: Dict,
                        outDir: DirectoryPath,
@@ -741,16 +560,8 @@ def find_vitals_files(simInfo: Dict,
     """
     
     ## get the simulation directory
+    ## NOTE: partial outputs are merged beforehand by merge_partial_trajectories
     simDir: DirectoryPath= p.join(outDir, simInfo["stepName"])
-
-    ## check to see if multiple partial trajectories exist
-    trajectoryDcds: list = [p.join(simDir, file) for file in os.listdir(simDir) if file.endswith(".dcd")]
-    ## if more than one trajectory is found, merge partial outputs before running the health check
-    if len(trajectoryDcds) > 1:
-        drSplicer.merge_partial_outputs(simDir = simDir,
-                                            pdbFile=pdbFile,
-                                            config=config,
-                                            simInfo = simInfo)
 
     ## find vitals reporter file
     vitalsReport: FilePath = p.join(simDir, "vitals_report.csv")
@@ -763,7 +574,7 @@ def find_vitals_files(simInfo: Dict,
     ## find trajectory file
     trajectoryDcd: FilePath = p.join(simDir, "trajectory.dcd")
     if not p.isfile(trajectoryDcd):
-        raise FileNotFoundError(f"->\Trajectory file not found at {trajectoryDcd}")
+        raise FileNotFoundError(f"--> Trajectory file not found at {trajectoryDcd}")
     
     ## find the pdb file
     pdbFile = p.join(simDir, "trajectory.pdb")
@@ -820,62 +631,6 @@ def extract_time_data(vitalsDf: pd.DataFrame, progressDf: pd.DataFrame) -> pd.Da
     return timeDf
 
 ######################################################################
-def plot_time_data(timeDf: pd.DataFrame, outDir: str):
-    """
-    Plots time data into a table
-    
-    Args:
-        timeDf (pd.DataFrame): The time dataframe
-        outDir (str): The output directory
-    """
-
-    # Set up plot size and convert cm to inches
-    widthInch: float = 7.75 / 2.54
-    heightInch: float = 18.7 / 2.54
-
-    # Prepare data for one-column table with adjustable gaps
-    data = []
-    for idx, row in timeDf.iterrows():
-        data.append([row['index'].upper()])
-        data.append([row['Value']])
-        data.append([''])  # Add an empty row for the gap
-    data = data[:-1]
-
-    # Set up plot
-    fig, ax = plt.subplots(figsize=(widthInch, heightInch))
-    fig.patch.set_facecolor('#1a1a1a')  # Much darker grey
-    brightGreen: str = '#00FF00'  # Brighter green
-    ax.axis('off')
-    
-    # Create the table without column labels
-    table = ax.table(cellText=data, cellLoc='center', loc='center', colLabels=None)
-    table.auto_set_font_size(False)
-
-    # Adjust font size and row height for index, value, and gap rows
-    for i, cell in enumerate(table.get_celld().values()):
-        if i % 3 == 0:  # Index rows
-            cell.get_text().set_fontsize(12)
-            cell.set_height(0.05)  # Adjust height for index
-        elif i % 3 == 1:  # Value rows
-            cell.get_text().set_fontsize(30)
-            cell.set_height(0.1)  # Adjust height for value
-        else:  # Gap rows
-            cell.get_text().set_text('')
-            cell.set_height(0.1)  # Adjust height for gap
-
-        cell.set_edgecolor('none')  # Disable edges
-        cell.set_facecolor('#1a1a1a')
-        cell.get_text().set_color("yellow")
-
-    # Adjust layout to fill space
-    plt.subplots_adjust(left=0, right=1, top=1, bottom=0)
-
-    # Save the plot as a PNG image with reduced border
-    savePng = p.join(outDir, "time_info.png")
-    plt.savefig(savePng, bbox_inches="tight", pad_inches=0, facecolor='#1a1a1a', dpi=300)
-    plt.close()
-
-    return savePng
 #########################################################################################################
 def calculate_rmsd_mda(trajectoryDcd: FilePath, trajectoryPdb: FilePath) -> pd.DataFrame:
     """
@@ -900,157 +655,13 @@ def calculate_rmsd_mda(trajectoryDcd: FilePath, trajectoryPdb: FilePath) -> pd.D
     rmsdDf = pd.DataFrame(rmsdCalculation.rmsd)
     rmsdDf.columns = ["Frame Index", "Timestep (ps)", "Backbone RMSD (Angstrom)"]
 
-    rmsdDf.drop(columns=["Frame Index"], inplace=True)
+    ## the time column comes from the DCD header, which drMD's DCDReporter leaves without timing; vitals_report.csv has the real times
+    rmsdDf.drop(columns=["Frame Index", "Timestep (ps)"], inplace=True)
     rmsdDf['Backbone RMSD (Angstrom)'] = rmsdDf['Backbone RMSD (Angstrom)'].round(2)
 
     return rmsdDf
 #########################################################################################################
-def calculate_ccs_shadow(trajectoryDcd: FilePath, trajectoryPdb: FilePath) -> pd.DataFrame:
-    """
-    Uses the Shadow Screen to calculate CCS
-
-    Args:
-        trajectoryDcd (FilePath): The trajectory DCD file
-        trajectoryPdb (FilePath): The trajectory PDB file
-
-    Returns:
-        ccsDf (pd.DataFrame): The CCS dataframe
-    """
-
-    universe: mda.Universe = mda.Universe(trajectoryPdb, trajectoryDcd)
-    trajectoryLength= len(universe.trajectory)
 #########################################################################################################
-def plot_traces(vitalsDf: pd.DataFrame, plottingData: dict, convergedDiagnosis: dict, outDir: DirectoryPath) -> FilePath:
-    """
-    Creates the traces plot for the vitals report
-
-    Args:
-        vitalsDf (pd.DataFrame): The vitals dataframe
-        plottingData (dict): The plotting data
-        convergedDiagnosis (dict): The converged diagnosis
-        outDir (DirectoryPath): The output directory
-
-    Returns:
-        savePng (FilePath): The path to the saved plot
-    
-    """
-    ## init some colors to be used
-    darkGrey: str = '#1a1a1a'
-    white :str = '#FFFFFF'
-
-    traceColors: dict = {
-        "brightRed": '#FF0000',
-        "brightGreen": '#00FF00',
-        "brightYellow": '#FFFF00',
-        "brightCyan": '#00FFFF',
-        "brightMagenta": '#FF00FF',
-        "brightPink": '#FFC0CB',
-        "brightOrange": '#FFA500',
-    }
-
-    # Set up plot size and convert cm to inches (26 x 26 cm)
-    plt.figure(figsize=(26 / 2.54, 26 / 2.54))
-    ## create the plot with 7 rows and 2 columns
-    fig, axes = plt.subplots(7, 2, gridspec_kw={'width_ratios': [3, 1]})
-    ## set the background color
-    fig.patch.set_facecolor(darkGrey)
-
-    # Adjust spacing between subplots
-    plt.subplots_adjust(hspace=0.7, wspace=-0.2)
-
-    # Plot the traces
-    for i, (ax, columnName, traceColor) in enumerate(zip(axes[:, 0], plottingData, traceColors.values())):
-        ## set the background color for each subplot
-        ax.set_facecolor(darkGrey)
-        ## make a glowing line around the trace
-        for n in range(1, 6):
-            ax.plot(vitalsDf["Time (ps)"], vitalsDf[columnName], linestyle='-', color=traceColor, linewidth=1+n, alpha=0.1)
-
-        ## plot the trace
-        ax.plot(vitalsDf["Time (ps)"], vitalsDf[columnName], linestyle='-', color=traceColor, linewidth=1)
-        ## set the title, put it in the correct place
-        ax.set_title(columnName, fontsize=8, color=traceColor, loc="left", x=0.035, y=0.9)
-        ## deal with the x axis number of ticks
-        ax.yaxis.set_major_locator(MaxNLocator(integer=True, nbins=3))
-        ## set the x axis range 
-        x_min = vitalsDf["Time (ps)"].min()
-        x_max = vitalsDf["Time (ps)"].max()
-        x_range = x_max - x_min
-        padding = x_range * 0.05  
-        ax.set_xlim(x_min - padding, x_max + padding)
-
-        ## plot x axis for last plot
-        if i == 6:
-            ax.spines['bottom'].set_color(white)
-            ax.spines['bottom'].set_position(('outward', 10))  
-            ax.set_facecolor(darkGrey)
-            ax.set_xlabel("Time (ps)", fontsize=8, color=white)
-            ax.tick_params(axis='x', colors=white)
-            # Set x-ticks to include the first and last data points
-            ax.set_xticks(np.linspace(x_min, x_max))  
-            # Set x-ticks to integer
-            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-
-            for label in ax.get_xticklabels():
-                label.set_fontsize(8)
-                label.set_color(white)
-        ## remove all x-ticks and x-axis for other plots
-        else:
-            ax.spines['bottom'].set_visible(False)
-            ax.set_xticks([])
-            ax.set_xticklabels([])
-
-        ## hide top spines
-        ax.spines['top'].set_visible(False)
-        ## set left and right spines and y-ticks to traceColor 
-        ax.spines['left'].set_color(traceColor)
-        ax.tick_params(axis='y', colors=traceColor)
-        ax.spines['right'].set_color(traceColor)
-
-        ## set labels color and fontsize
-        for label in ax.get_yticklabels():
-            label.set_fontsize(8)
-            label.set_color(traceColor)
-
-        ## plot best fit lines on top of the main trace
-        bestFitLines = plottingData[columnName]
-        for _, bestFitLine in bestFitLines.items():
-            ## use slope and intercept to plot the best fit line
-            bestFitTrace = bestFitLine["dy/dx"] * bestFitLine["Time (ps)"] + bestFitLine["intercept"]
-            ax.plot(bestFitLine["Time (ps)"], bestFitTrace, linestyle="--", color=white, linewidth=0.5)
-
-        ## put a table in displaying convergance diagnosis
-        ax_table = axes[i, 1]
-        ax_table.axis('off')  # Turn off the axis   
-        value = convergedDiagnosis[columnName]
-        if len(value) == 1:
-            fontSize = 12
-        else:
-            fontSize = 8
-        ax_table.text(0.45, 0.6, str(value), fontsize=fontSize, color=traceColor, ha='left', va='center', wrap=True)
-
-    ## add title for property converged table
-    fig.text(0.77, 0.92, 'Property\nConverged?', fontsize=8, color='white', ha='left', va= "bottom")
-    line = plt.Line2D([0.77, 0.87], [0.91, 0.91], color='white', linewidth=0.8, linestyle='-')
-    fig.add_artist(line)
-
-    ## disable extra axis stuff and spines
-    for ax_table in axes[:, 1]:
-        ax_table.axis('off')  # Turn off the axis
-        ax_table.set_xticks([])  # Remove x-ticks
-        ax_table.set_xticklabels([])  # Remove x-tick labels
-        ax_table.spines['top'].set_visible(False)  # Hide top spine
-        ax_table.spines['bottom'].set_visible(False)  # Hide bottom spine
-        ax_table.spines['left'].set_visible(False)  # Hide left spine
-        ax_table.spines['right'].set_visible(False)  # Hide right spine
-
-
-
-    outPng = p.join(outDir, "convergance_check_tests.png")
-    plt.savefig(outPng, bbox_inches=None, dpi=300)
-    plt.close()
-
-    return outPng
 
 ######################################################################
 if __name__ == "__main__":
@@ -1087,6 +698,5 @@ if __name__ == "__main__":
 
         check_vitals(simDir,
                     vitals)
-        
 
 

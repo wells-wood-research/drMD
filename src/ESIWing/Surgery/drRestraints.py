@@ -13,12 +13,18 @@ from ExaminationRoom import drLogger
 from UtilitiesCloset import drSelector, drMethodsWriter
 
 ## PDB // DATAFRAME UTILS
-from pdbUtils import pdbUtils
 
 ## CLEAN CODE
 from typing import  Dict, List
-from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
+from UtilitiesCloset.drCustomClasses import FilePath
 
+###########################################################################################
+class ConfigError(Exception):
+    """
+    A problem with the simulation config or atom selections, found before the simulation starts.
+    Deliberately NOT a ValueError, so drFirstAid does not mistake it for a crashed (NaN) simulation.
+    """
+    pass
 ###########################################################################################
 def restraints_handler(
         system: openmm.System,
@@ -48,7 +54,7 @@ def restraints_handler(
     ## check if there are any restraints specified in simulation config
     if "restraintInfo" in sim:
 
-        ## load restraintInfo from simluation config
+        ## load restraintInfo from simulation config
         restraintInfo: List[Dict] = sim["restraintInfo"]
         drMethodsWriter.add_parameter_to_simulation_log(sim["stepName"], "restraintInfo", restraintInfo)
         ## create a counter for naming restraint parameters
@@ -82,8 +88,6 @@ def restraints_handler(
 
     inspect_restraints(system)
     return system
-
-
 
 
 def inspect_restraints(system):
@@ -130,7 +134,8 @@ def create_position_restraint(
         openmm.System: The system with the position restraint added.
     """
     ## create a position restraint object, add parameters
-    positionRestraint = openmm.CustomExternalForce(f"k{str(kNumber)}*periodicdistance(x, y, z, x0, y0, z0)^2")
+    ## non-periodic system (vacuum / droplet): periodicdistance would make the system periodic with a default box
+    positionRestraint = openmm.CustomExternalForce(f"k{str(kNumber)}*((x-x0)^2+(y-y0)^2+(z-z0)^2)")
 
     kForceConstant: int =  parameters["k"]
     positionRestraint.addGlobalParameter(f"k{str(kNumber)}", kForceConstant* unit.kilojoules_per_mole / unit.nanometer**2)
@@ -138,7 +143,7 @@ def create_position_restraint(
     positionRestraint.addPerParticleParameter("y0")
     positionRestraint.addPerParticleParameter("z0")
 
-    ## use selectio to get atom indexes, add them to the restraint object
+    ## use selection to get atom indexes, add them to the restraint object
     restraintAtomIndexes: List[int] = drSelector.get_atom_indexes(selection, pdbFile)
     for restraintAtomIndex in restraintAtomIndexes:
         positionRestraint.addParticle(restraintAtomIndex,
@@ -173,7 +178,7 @@ def create_distance_restraint(system: openmm.System, selection: list, parameters
     # Get the indices of the two atoms to be restrained
     restraintAtomIndexes: List[int] = drSelector.get_atom_indexes(selection, pdbFile)
     if len(restraintAtomIndexes) != 2:
-        raise ValueError("Expected exactly two atom indices for a distance restraint.")
+        raise ConfigError("Expected exactly two atom indices for a distance restraint.")
 
     # Get target distance from the parameters dictionary, and convert from angstroms to nanometers
     kForceConstant: float = parameters["k"]
@@ -215,7 +220,7 @@ def create_angle_restraint(system: openmm.System, selection: list, parameters: D
     # Get the indices of the three atoms to be restrained
     restraintAngleAtoms: list = drSelector.get_atom_indexes(selection, pdbFile)
     if len(restraintAngleAtoms) != 3:
-        raise ValueError("Expected exactly three atom indices for an angle restraint.")
+        raise ConfigError("Expected exactly three atom indices for an angle restraint.")
 
     # Get target angle from the parameters dictionary and convert from degrees to radians
     kForceConstant: float = parameters["k"] * unit.kilojoules_per_mole / unit.radians**2
@@ -257,7 +262,7 @@ def create_torsion_restraint(system: openmm.System, selection: list, parameters:
     ## Get indices of the four atoms to be restrained
     restraintTorsionAtoms: list = drSelector.get_atom_indexes(selection, pdbFile)
     if len(restraintTorsionAtoms) != 4:
-        raise ValueError("Expected exactly four atom indices for a torsion restraint.")
+        raise ConfigError("Expected exactly four atom indices for a torsion restraint.")
     
     ## Get target torsion angle from parameters (in radians)
     kForceConstant: float = parameters.get("k", 1000) * unit.kilojoules_per_mole / unit.radians**2  # Default k value if not specified
@@ -290,7 +295,7 @@ def clear_all_restraints(saveXml: FilePath) -> None:
     parametersElement: ET.Element = root.find("Parameters")
 
     # Safely remove any custom force constants
-    ## NB. our custom restrants are the only ones that use "k"
+    ## NB. our custom restraints are the only ones that use "k"
     paramsToPop: list = []
     if parametersElement is not None:
         for param in parametersElement.attrib:

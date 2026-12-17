@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Vitals Report</title>
-    <link rel="stylesheet" href="report_theme.css">
+    <link rel="stylesheet" href="{{ cssHref | default('report_theme.css') }}">
 </head>
 <body>
     <div class="page">
@@ -45,11 +45,12 @@
                         <h2>Vitals Traces</h2>
                     </div>
 
-                    <div class="vitals-tabs" role="tablist" aria-label="Vitals metric tabs">
+                    <div class="vitals-tabs" data-tab-group="vitals" role="tablist" aria-label="Vitals metric tabs">
                         {% for metric in vitals_data.metricPlots %}
                         <button
                             type="button"
                             class="vitals-tab-btn{% if loop.first %} active{% endif %}"
+                            style="--ch: {{ metric.color }}"
                             role="tab"
                             aria-selected="{% if loop.first %}true{% else %}false{% endif %}"
                             data-tab-target="vitals-tab-{{ loop.index0 }}"
@@ -59,7 +60,7 @@
                         {% endfor %}
                     </div>
 
-                    <div class="vitals-tab-panels">
+                    <div class="vitals-tab-panels" data-tab-panels="vitals">
                         {% for metric in vitals_data.metricPlots %}
                         <section
                             class="vitals-tab-panel{% if loop.first %} active{% endif %}"
@@ -71,7 +72,7 @@
                                     class="embedded-plot-frame"
                                     src="{{ metric.plotPath }}"
                                     title="{{ metric.label }} plot preview"
-                                    loading="lazy"
+                                    loading="{% if loop.first %}eager{% else %}lazy{% endif %}"
                                 ></iframe>
                             </div>
                         </section>
@@ -87,11 +88,11 @@
                     </div>
                     <div class="simulation-info-stack">
                         <div class="info-panel">
-                            <div class="info-panel-head">Metrics and Values</div>
+                            <div class="info-panel-head">Convergence</div>
                             <div class="info-grid">
                                 {% for metric in vitals_data.metricPlots %}
-                                <div class="info-row">
-                                    <h3>{{ metric.label }}:</h3>
+                                <div class="info-row{% if metric.diagnosis == '✘' %} alarm{% endif %}" style="--ch: {{ metric.color }}">
+                                    <h3>{{ metric.label }}</h3>
                                     <p>{{ metric.diagnosis | default('N/A') }}</p>
                                 </div>
                                 {% endfor %}
@@ -103,7 +104,7 @@
                             <div class="info-grid summary-grid">
                                 {% for row in vitals_data.timeSummaryRows %}
                                 <div class="info-row">
-                                    <h3>{{ row.label }}:</h3>
+                                    <h3>{{ row.label }}</h3>
                                     <p>{{ row.value | default('N/A') }}</p>
                                 </div>
                                 {% endfor %}
@@ -120,52 +121,22 @@
 
     <script>
         (function () {
-            document.querySelectorAll('.vitals-tabs').forEach(function (tabGroup) {
-                var tabButtons = tabGroup.querySelectorAll('[data-tab-target]');
-                var panelContainer = tabGroup.parentElement.querySelector('.vitals-tab-panels');
-                if (!panelContainer) {
-                    return;
-                }
-
-                tabButtons.forEach(function (button) {
+            // Generic tab switcher: .{prefix}-tabs buttons toggle sibling .{prefix}-tab-panels panels
+            document.querySelectorAll('[data-tab-group]').forEach(function (strip) {
+                var panels = strip.parentElement.querySelector('[data-tab-panels="' + strip.getAttribute('data-tab-group') + '"]');
+                if (!panels) { return; }
+                strip.querySelectorAll('[data-tab-target]').forEach(function (button) {
                     button.addEventListener('click', function () {
                         var targetId = button.getAttribute('data-tab-target');
-
-                        tabButtons.forEach(function (tabButton) {
-                            var isActive = tabButton === button;
-                            tabButton.classList.toggle('active', isActive);
-                            tabButton.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                        strip.querySelectorAll('[data-tab-target]').forEach(function (other) {
+                            var isActive = other === button;
+                            other.classList.toggle('active', isActive);
+                            other.setAttribute('aria-selected', isActive ? 'true' : 'false');
                         });
-
-                        panelContainer.querySelectorAll('.vitals-tab-panel').forEach(function (panel) {
+                        Array.prototype.forEach.call(panels.children, function (panel) {
                             panel.classList.toggle('active', panel.id === targetId);
                         });
                     });
-                });
-            });
-        })();
-    </script>
-
-    <script>
-        (function () {
-            document.querySelectorAll('.csv-download-btn').forEach(function (button) {
-                button.addEventListener('click', function () {
-                    var sourceId = button.getAttribute('data-csv-source-id');
-                    var fileName = button.getAttribute('data-csv-filename') || 'report.csv';
-                    var source = sourceId ? document.getElementById(sourceId) : null;
-                    if (!source) {
-                        return;
-                    }
-
-                    var blob = new Blob([source.textContent || ''], { type: 'text/csv;charset=utf-8' });
-                    var downloadUrl = URL.createObjectURL(blob);
-                    var anchor = document.createElement('a');
-                    anchor.href = downloadUrl;
-                    anchor.download = fileName;
-                    document.body.appendChild(anchor);
-                    anchor.click();
-                    document.body.removeChild(anchor);
-                    URL.revokeObjectURL(downloadUrl);
                 });
             });
         })();

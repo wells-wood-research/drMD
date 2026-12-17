@@ -1,94 +1,19 @@
 """CCS report rendering helpers for ExaminationRoom."""
 
-import base64
-import mimetypes
 import os
-import shutil
 from os import path as p
 from typing import Optional
 
 import pandas as pd
 from jinja2 import Environment, FileSystemLoader
 import numpy as np
-from ExaminationRoom import drLogger
+from PIL import Image
+from ExaminationRoom import drLogger, drReportAssets
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 import plotly.express as px
 import plotly.figure_factory as ff
-from sklearn.cluster import KMeans
 
 REPORT_PLOT_HEIGHT = 780
-REPORT_PLOT_WIDTH = "100%"
-
-
-def _copy_shared_css(output_dir: str, css_files: list[str]) -> None:
-    """Copy shared CSS assets next to generated reports so they can be loaded by URL."""
-    output_path = p.abspath(output_dir)
-    os.makedirs(output_path, exist_ok=True)
-    base_dir = p.dirname(__file__)
-    for css_name in css_files:
-        source_path = p.join(base_dir, css_name)
-        target_path = p.join(output_path, css_name)
-        if p.isfile(source_path):
-            shutil.copy2(source_path, target_path)
-
-
-def _wrap_plotly_html_fragment(plot_html: str) -> str:
-    """Wrap a Plotly fragment and bridge hover events to the parent report."""
-    return (
-        "<!DOCTYPE html>\n"
-        "<html><head><meta charset=\"utf-8\">"
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        "<style>"
-        f"html,body{{margin:0;padding:0;width:{REPORT_PLOT_WIDTH};height:{REPORT_PLOT_HEIGHT}px;min-height:{REPORT_PLOT_HEIGHT}px;overflow:hidden;background:#021108;}}"
-        f"#plot-root{{width:{REPORT_PLOT_WIDTH};height:{REPORT_PLOT_HEIGHT}px;min-height:{REPORT_PLOT_HEIGHT}px;}}"
-        f"#plot-root .plotly-graph-div{{width:{REPORT_PLOT_WIDTH}!important;height:{REPORT_PLOT_HEIGHT}px!important;min-height:{REPORT_PLOT_HEIGHT}px!important;}}"
-        "</style></head><body><div id=\"plot-root\">"
-        f"{plot_html}"
-        "</div><script>"
-        "(function(){"
-        "function flattenCustomData(value){"
-        "var values=[];"
-        "function visit(item){"
-        "if(item===null||typeof item==='undefined'){return;}"
-        "if(Array.isArray(item)){item.forEach(visit);return;}"
-        "if(typeof item==='object'){Object.keys(item).forEach(function(key){visit(item[key]);});return;}"
-        "values.push(String(item));"
-        "}"
-        "visit(value);"
-        "return values;"
-        "}"
-        "function frameTokenFromPoint(point){"
-        "if(!point){return null;}"
-        "var customData=point.customdata;"
-        "var candidates=flattenCustomData(customData);"
-        "if(typeof point.pointNumber!=='undefined'){candidates.push(String(point.pointNumber));}"
-        "if(typeof point.id!=='undefined'){candidates.push(String(point.id));}"
-        "for(var i=0;i<candidates.length;i++){var candidate=candidates[i];if(!candidate){continue;}if(candidate.indexOf('cluster_')===0||candidate.indexOf('frame_')===0||/^\\d+$/.test(candidate)){return candidate;}}"
-        "return null;"
-        "}"
-        "function postFrameToken(point){"
-        "var frameToken=frameTokenFromPoint(point);"
-        "if(!frameToken||!window.parent||window.parent===window){return;}"
-        "window.parent.postMessage({type:'ccs-frame-hover',frameToken:frameToken},'*');"
-        "}"
-        "function attachPlotEvents(){"
-        "var plotDivs=document.querySelectorAll('.plotly-graph-div');"
-        "if(!plotDivs.length){return;}"
-        "plotDivs.forEach(function(plotDiv){"
-        "if(typeof plotDiv.on!=='function'){return;}"
-        "plotDiv.on('plotly_hover',function(eventData){"
-        "if(eventData&&eventData.points&&eventData.points[0]){postFrameToken(eventData.points[0]);}"
-        "});"
-        "plotDiv.on('plotly_click',function(eventData){"
-        "if(eventData&&eventData.points&&eventData.points[0]){postFrameToken(eventData.points[0]);}"
-        "});"
-        "});"
-        "}"
-        "if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',attachPlotEvents);}"
-        "else{attachPlotEvents();}"
-        "})();"
-        "</script></body></html>"
-    )
 
 
 def interactive_ccs_over_time(df, logTimeUnit, stride):
@@ -142,6 +67,7 @@ def interactive_ccs_over_time(df, logTimeUnit, stride):
     # Connect points in time
     fig.update_traces(
     mode="lines+markers",
+    line=dict(color="rgba(51, 230, 255, 0.45)", width=1.5),
     marker=dict(size=6),
     customdata=df["Frame Token"].to_numpy(),
     )
@@ -164,7 +90,7 @@ def create_kmeans_plot(df, kmeans, logTimeUnit, stride):
     df["Frame ID"] = df.index
     df["Frame Token"] = df["Frame ID"].astype(str)
     # Human-friendly filename for each frame's binary pixel map
-    df["Frame File"] = df["Frame ID"].apply(lambda i: f"frame_{int(i)}.bin")
+    df["Frame File"] = df["Frame ID"].apply(lambda i: f"frame_{int(i) * (stride or 1)}.bin")
     # Cluster as a string so Plotly treats it as a discrete/qualitative
     # variable (one color swatch per cluster) rather than a continuous one.
     # Shift cluster labels so they start at 1 instead of 0 for user-facing
@@ -201,7 +127,9 @@ def create_kmeans_plot(df, kmeans, logTimeUnit, stride):
         },
     )
 
-    fig.update_traces(marker=dict(size=7), customdata=df["Frame Token"].to_numpy())
+    ## px.scatter makes one trace per cluster with its own customdata ([Frame Token, ...] per point);
+    ## overriding customdata here would give every trace the full frame list and mismatch hover frames
+    fig.update_traces(marker=dict(size=7))
 
     # Plot each cluster centroid in the same color as its cluster's points.
     # Assumes kmeans was fit on ["CCS (Å²)", "Convex Hull Area (Å²)"], in
@@ -278,7 +206,7 @@ def create_kde_plot(df, logTimeUnit):
     fig = ff.create_distplot(
         [ccsValues.tolist()],
         group_labels=["CCS (Å²)"],
-        colors=["#00cc96"],
+        colors=["#39ff7a"],
         show_hist=False,
         show_rug=True,
     )
@@ -309,129 +237,65 @@ def create_ccs_report_html(
         return None
     ccsDf = pd.read_csv(rawCsv)
     plotDir = p.join(ccsDir, "00_plotly_plots")
-    os.makedirs(plotDir, exist_ok=True)
-    ccsPlot = interactive_ccs_over_time(ccsDf, logTimeUnit, stride)
+    ## <outDir>/00_ccs_analysis/<protein>/<step>  ->  <outDir>/00_report_assets
+    assetsDir = p.join(p.dirname(p.dirname(p.dirname(p.abspath(ccsDir)))), drReportAssets.REPORT_ASSETS_DIRNAME)
+
     ccsPlotPath = p.join(plotDir, "ccs_over_time_plot.html")
-    ccsPlotHtml = ccsPlot.to_html(
-        full_html=False,
-        include_plotlyjs="cdn",
-        config={
-            "responsive": True,
-            "displaylogo": False,
-            "scrollZoom": True,
-        },
-    )
-    ccsPlotHtml = _wrap_plotly_html_fragment(ccsPlotHtml)
-    with open(ccsPlotPath, "w", encoding="utf-8") as plot_file:
-        plot_file.write(ccsPlotHtml)
-
-    kmeansPlot = create_kmeans_plot(ccsDf, kmeansData, logTimeUnit, stride)
+    drReportAssets.write_plotly_figure(interactive_ccs_over_time(ccsDf, logTimeUnit, stride),
+                                       ccsPlotPath, assetsDir, hoverBridge=True)
     kmeansPlotPath = p.join(plotDir, "kmeans_plot.html")
-    kmeansPlotHtml = kmeansPlot.to_html(
-        full_html=False,
-        include_plotlyjs="cdn",
-        config={
-            "responsive": True,
-            "displaylogo": False,
-            "scrollZoom": True,
-        },
-    )
-    kmeansPlotHtml = _wrap_plotly_html_fragment(kmeansPlotHtml)
-    with open(kmeansPlotPath, "w", encoding="utf-8") as plot_file:
-        plot_file.write(kmeansPlotHtml)
-
-    kdePlot = create_kde_plot(ccsDf, logTimeUnit)
+    drReportAssets.write_plotly_figure(create_kmeans_plot(ccsDf, kmeansData, logTimeUnit, stride),
+                                       kmeansPlotPath, assetsDir, hoverBridge=True)
     kdePlotPath = p.join(plotDir, "kde_plot.html")
-    kdePlotHtml = kdePlot.to_html(
-        full_html=False,
-        include_plotlyjs="cdn",
-        config={
-            "responsive": True,
-            "displaylogo": False,
-            "scrollZoom": True,
-        },
-    )
-    kdePlotHtml = _wrap_plotly_html_fragment(kdePlotHtml)
-    with open(kdePlotPath, "w", encoding="utf-8") as plot_file:
-        plot_file.write(kdePlotHtml)
-    ccsHeaders = [str(col) for col in ccsDf.columns.tolist()]
-    ccsData = [row.tolist() for _, row in ccsDf.iterrows()]
+    drReportAssets.write_plotly_figure(create_kde_plot(ccsDf, logTimeUnit),
+                                       kdePlotPath, assetsDir)
 
-    # Per-frame binary pixel map images for the report's hover-updating side
-    # panel. ASSUMPTION: these live in a "frames" subfolder next to the raw
-    # CCS CSV, named "frame_<row index>.bin" (an 8-byte header of two
-    # little-endian uint32s — width, then height — followed by a packed
-    # 1-bit-per-pixel bitmap; see the reader in ccs_report_template.html) —
-    # adjust pixelMapDir / the filename pattern below if your pipeline
-    # writes them somewhere else.
-    #
-    # Files are base64-embedded directly into the rendered HTML (rather than
-    # linked by relative path) so the report is a single self-contained file
-    # that still works if it's moved or shared outside ccsDir. This does
-    # inflate the HTML file size by roughly 4/3 the total size of all the
-    # embedded .bin files, so it's worth keeping an eye on nFrames for very
-    # long trajectories.
+    ## Per-frame binary pixel maps written by drCollision.get_frame_shadow to <ccsDir>/frames/frame_<frame>.bin
+    ## (8-byte header of two little-endian uint32s, width then height, then a packed 1-bit-per-pixel bitmap).
+    ## Browsers refuse fetch() of local files when a report is opened from disk, so each .bin gets a
+    ## lossless PNG preview next to it. The viewer shows the PNG and links to the .bin; nothing is embedded.
     pixelMapDir = p.join(p.dirname(rawCsv), "frames")
-    ccsPixelMapMap = {}
-
-    # Build a map: frame index (string) -> {file: filename, href: relative path, data: embedded base64}
-    # The report may be opened directly from disk (file://), where fetch() to local .bin files is blocked by the browser,
-    # so we embed the actual binary payload in the HTML as base64 for the JS viewer to decode immediately.
+    pixelMaps = []
     for frameIdx in range(len(ccsDf)):
-        fname = f"frame_{int(frameIdx) * (stride or 1)}.bin"
-        candidate = p.join(pixelMapDir, fname)
-        if p.exists(candidate) and p.isfile(candidate):
-            with open(candidate, "rb") as frame_file:
-                payload = frame_file.read()
-            ccsPixelMapMap[str(frameIdx)] = {
-                "file": fname,
-                "href": p.relpath(candidate, ccsDir),
-                "data": base64.b64encode(payload).decode("ascii"),
-            }
+        binPath = p.join(pixelMapDir, f"frame_{int(frameIdx) * (stride or 1)}.bin")
+        pngPath = _pixel_map_png(binPath)
+        if pngPath is None:
+            continue
+        pixelMaps.append({
+            "token": str(frameIdx),
+            "label": p.basename(binPath),
+            "image": _rel_href(pngPath, ccsDir),
+            "download": _rel_href(binPath, ccsDir),
+        })
 
-    # Also include any per-cluster GIFs named cluster_<i>.gif so centroid
-    # markers in the KMeans plot can display/download them. Keys use
-    # "cluster_<i>" so they don't clash with numeric frame keys.
-    try:
-        n_clusters = None
-        if hasattr(kmeansData, "n_clusters") and kmeansData.n_clusters is not None:
-            n_clusters = int(kmeansData.n_clusters)
-        elif hasattr(kmeansData, "labels_") and kmeansData.labels_ is not None:
-            n_clusters = len(set(kmeansData.labels_))
-        if n_clusters is not None:
-            for clusterIdx in range(n_clusters):
-                # Files are named cluster_1.gif ... cluster_n.gif
-                one_based = clusterIdx + 1
-                fname = f"00_clustered_pdbs/cluster_{int(one_based)}.gif"
-                # Try the clustered pdbs directory next to the CSV first
-                candidate = p.join(p.dirname(rawCsv), fname)
-                # Fallback: also accept it under the frames/ subfolder
-                if not (p.exists(candidate) and p.isfile(candidate)):
-                    candidate = p.join(pixelMapDir, fname)
-                b64 = None
-                if p.exists(candidate) and p.isfile(candidate):
-                    ccsPixelMapMap[f"cluster_{one_based}"] = {
-                        "file": fname,
-                        "href": p.relpath(candidate, ccsDir),
-                    }
-    except Exception:
-        # Non-fatal: if kmeansData isn't present or is unexpected, continue.
-        pass
+    ## Per-cluster GIFs (cluster_<n>.gif) are shown when a K-means centroid is hovered.
+    clusterDir = p.join(p.dirname(rawCsv), "00_clustered_pdbs")
+    for clusterLabel in range(1, _n_clusters(kmeansData) + 1):
+        gifPath = p.join(clusterDir, f"cluster_{clusterLabel}.gif")
+        if p.isfile(gifPath):
+            gifHref = _rel_href(gifPath, ccsDir)
+            pixelMaps.append({
+                "token": f"cluster_{clusterLabel}",
+                "label": f"Cluster {clusterLabel} centroid",
+                "image": gifHref,
+                "download": gifHref,
+            })
 
-    if not ccsPixelMapMap:
+    if not pixelMaps:
         drLogger.log_info(
         f"No CCS binary pixel map files found under {pixelMapDir}; "
         "the report's pixel map panel will stay empty until they're generated there.",
         True,
         )
-    
+
     templateDir = p.dirname(__file__)
     env = Environment(loader=FileSystemLoader(templateDir), autoescape=True)
     template = env.get_template("ccs_report_template.html")
-    _copy_shared_css(ccsDir, ["report_theme.css"])
-    protein = ccsDir.split("/")[-2]
-    stepName = ccsDir.split("/")[-1]
+    cssHref = drReportAssets.copy_report_css(ccsDir)
+    protein = p.basename(p.dirname(p.normpath(ccsDir)))
+    stepName = p.basename(p.normpath(ccsDir))
     context = {
+        "cssHref": cssHref,
         "ccs_data": {
             "protein": protein,
             "stepName": stepName,
@@ -439,16 +303,11 @@ def create_ccs_report_html(
             "ccsMethod": "ShadowScreen",
             "timeUnit": logTimeUnit,
             "nFrames": len(ccsDf),
-            "rawCsv": p.relpath(rawCsv, ccsDir),
-            "rawCsvName": p.basename(rawCsv),
-            "rawCsvContent": None,
-            "ccsPlot": p.relpath(ccsPlotPath, ccsDir),
-            "kmeansPlot": p.relpath(kmeansPlotPath, ccsDir),
-            "kdePlot": p.relpath(kdePlotPath, ccsDir),
-            "ccsPixelMapMap": ccsPixelMapMap,
-            "colorBar": None,
-            "ccsHeaders": ccsHeaders,
-            "ccsData": ccsData,
+            "rawCsv": _rel_href(rawCsv, ccsDir),
+            "ccsPlot": _rel_href(ccsPlotPath, ccsDir),
+            "kmeansPlot": _rel_href(kmeansPlotPath, ccsDir),
+            "kdePlot": _rel_href(kdePlotPath, ccsDir),
+            "pixelMaps": pixelMaps,
         }
     }
 
@@ -459,3 +318,46 @@ def create_ccs_report_html(
 
     drLogger.log_info(f"Created CCS report HTML: {report_path}", True)
     return report_path
+
+
+def _rel_href(path: str, fromDir: str) -> str:
+    """Relative URL from fromDir to path, always with forward slashes."""
+    return p.relpath(path, fromDir).replace(os.sep, "/")
+
+
+def _n_clusters(kmeansData) -> int:
+    """Number of K-means clusters, or 0 if kmeansData is missing or unexpected."""
+    try:
+        if getattr(kmeansData, "n_clusters", None) is not None:
+            return int(kmeansData.n_clusters)
+        if getattr(kmeansData, "labels_", None) is not None:
+            return len(set(kmeansData.labels_))
+    except (TypeError, ValueError):
+        pass
+    return 0
+
+
+def _pixel_map_png(binPath: str) -> Optional[str]:
+    """
+    Convert a binary pixel map (.bin) into a PNG preview beside it (lossless, 1 bit per pixel).
+
+    Returns:
+        str | None: The PNG path, or None if the .bin is missing or malformed
+    """
+    if not p.isfile(binPath):
+        return None
+    pngPath = p.splitext(binPath)[0] + ".png"
+    if p.isfile(pngPath) and p.getmtime(pngPath) >= p.getmtime(binPath):
+        return pngPath
+    with open(binPath, "rb") as binFile:
+        payload = binFile.read()
+    if len(payload) < 8:
+        return None
+    width = int.from_bytes(payload[0:4], "little")
+    height = int.from_bytes(payload[4:8], "little")
+    nPixels = width * height
+    if nPixels == 0 or len(payload) - 8 < (nPixels + 7) // 8:
+        return None
+    bits = np.unpackbits(np.frombuffer(payload, dtype=np.uint8, offset=8))[:nPixels]
+    Image.fromarray((bits.reshape(height, width) * 255).astype(np.uint8), mode="L").convert("1").save(pngPath, optimize=True)
+    return pngPath

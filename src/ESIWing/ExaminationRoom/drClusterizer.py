@@ -4,7 +4,7 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 import numpy as np
 import os
-from os import path as p
+from os import path as p, PathLike
 
 ## drMD LIBRARIES
 from ExaminationRoom import drLogger
@@ -14,7 +14,7 @@ from UtilitiesCloset import drSelector, drListInitiator
 from pdbUtils import pdbUtils
 
 ## CLEAN CODE
-from typing import Dict, Union, Any, List
+from typing import Dict, Union, List
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
 #######################################################################
 def clustering_manager(pathInfo: Dict, clusterInfo: Dict) -> List[FilePath]: 
@@ -31,7 +31,7 @@ def clustering_manager(pathInfo: Dict, clusterInfo: Dict) -> List[FilePath]:
     ## unpack pathInfo to get outDir
     outDir: DirectoryPath = pathInfo["outputDir"]
 
-    ## define and creare a cluster directory
+    ## define and create a cluster directory
     clusterDir: DirectoryPath = p.join(outDir,"00_clustered_pdbs")
     if p.exists(clusterDir):
         drLogger.log_info(f"Cluster directory already exists: {clusterDir}. Skipping...", True)
@@ -41,7 +41,8 @@ def clustering_manager(pathInfo: Dict, clusterInfo: Dict) -> List[FilePath]:
     ## list of dirs created by drMD that we don't want to cluster
     notRunDirs = drListInitiator.get_not_a_run_dir()
     ## create list of dirs to cluster
-    runDirs: List[DirectoryPath] = [p.join(outDir, dir) for dir in os.listdir(outDir) if not dir in notRunDirs]
+    runDirs: List[DirectoryPath] = [p.join(outDir, dir) for dir in os.listdir(outDir)
+                                    if not dir in notRunDirs and p.isdir(p.join(outDir, dir))]
     dirsToCluster: List[DirectoryPath] = [p.join(runDir,stepDir) for stepDir in clusterInfo["stepNames"] for runDir in runDirs]
 
     ## init a list of to store pdb files that have been created by clustering
@@ -63,7 +64,8 @@ def rmsd_clustering_protocol(inDir: DirectoryPath, clusterInfo: Dict[str, Union[
     Args:
         inDir (str): The input directory containing the trajectory files.
         clusterInfo (Dict[str, Union[int, str]]): A dictionary containing the number of clusters (int)
-            and the selection of atoms to be used for clustustering (str).
+            and the selection of atoms to be used for clustering (str).
+        clusterDir (DirectoryPath): The base clustering directory; output goes in clusterDir/protName/stepName.
 
     Returns:
         clusterPdbs (List[FilePath]): The list of cluster PDB files.
@@ -149,6 +151,7 @@ def kmeans_clusters_to_pdb(rmsdMatrix: np.ndarray,
         bestK (int): The number of clusters.
         outDir (str): The output directory.
         traj (md.Trajectory): The input trajectory.
+        protName (str): The system name, used to name the output PDB files.
 
     Returns:
         clusterPdbs (List[FilePath]): The list of cluster PDB files.
@@ -174,11 +177,11 @@ def kmeans_clusters_to_pdb(rmsdMatrix: np.ndarray,
         ## add the PDB file location to the list
         clusterPdbs.append(clusterPdb)
 
-    ## fix element names (wont work for 2-letter elements)
+    ## fix element names (won't work for 2-letter elements)
     for clusterPdb in clusterPdbs:
         clusterDf = pdbUtils.pdb2df(clusterPdb)
         clusterDf["ELEMENT"] = clusterDf["ATOM_NAME"].apply(lambda x: x[0])
-        pdbUtils.df2pdb(clusterDf, clusterPdb)
+        drSelector.write_pdb_df(clusterDf, clusterPdb)
 
     return clusterPdbs
 
@@ -197,14 +200,22 @@ def find_best_k_with_silhouette(rmsdMatrix: np.ndarray) -> int:
 
 
     # Perform silhouette score analysis to find the best number of clusters
+    ## the silhouette score needs 2 <= number of clusters <= number of samples - 1
+    nSamples: int = len(rmsdMatrix)
     silhouetteScores: List[float] = []
-    nClusterRange: range = range(2, 25)  
-    for nClusters in nClusterRange:
+    testedK: List[int] = []
+    for nClusters in range(2, min(25, nSamples)):
         kmeans = KMeans(n_clusters=nClusters)
         cluster_labels: np.ndarray = kmeans.fit_predict(rmsdMatrix)
-        silhouette_avg: float = silhouette_score(rmsdMatrix, cluster_labels)
-        silhouetteScores.append(silhouette_avg)
-    bestK: int = nClusterRange[np.argmax(silhouetteScores)]
+        ## identical points can leave fewer distinct clusters than requested
+        if not 2 <= len(np.unique(cluster_labels)) <= nSamples - 1:
+            continue
+        silhouetteScores.append(silhouette_score(rmsdMatrix, cluster_labels))
+        testedK.append(nClusters)
+    ## too few (distinct) samples to compare cluster numbers: use a single cluster
+    if not testedK:
+        return 1
+    bestK: int = testedK[int(np.argmax(silhouetteScores))]
 
     return bestK    
 

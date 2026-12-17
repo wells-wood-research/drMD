@@ -10,8 +10,8 @@ from UtilitiesCloset import drListInitiator
 from pdbUtils import pdbUtils
 
 ##  CLEAN CODE
-from typing import Dict, Callable, Optional, Tuple
-from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath
+from typing import Dict
+from UtilitiesCloset.drCustomClasses import FilePath
 
 #######################################################################
 def get_atom_indexes(selection: Dict, pdbFile: FilePath) -> List[int]:
@@ -58,7 +58,7 @@ def get_atom_indexes(selection: Dict, pdbFile: FilePath) -> List[int]:
     elif selection["keyword"] == "ions":
         # Find indexes for ions
         ionDf: pd.DataFrame = pdbDf[pdbDf["RES_NAME"].isin(ionResidueNames) &
-                                    ~pdbDf["RES_NAME"].isin([aminoAcidResNames])]
+                                    ~pdbDf["RES_NAME"].isin(aminoAcidResNames)]
 
         atomIndexes: List[int] = ionDf.index.tolist()
     elif selection["keyword"] == "ligand":
@@ -76,8 +76,8 @@ def get_atom_indexes(selection: Dict, pdbFile: FilePath) -> List[int]:
             selectionConditions: list  = []
             ## for each selection key...
             for selctionKey in ["CHAIN_ID", "RES_NAME", "RES_ID", "ATOM_NAME"]:
-                ## "all" inputs create no condition
-                if selection[selctionKey] == "_":
+                ## wildcard inputs ("_" or "all") create no condition
+                if is_wildcard(selection[selctionKey]):
                     continue
                 ## use list inputs to create a .isin() condition
                 if isinstance(selection[selctionKey], list):
@@ -86,11 +86,22 @@ def get_atom_indexes(selection: Dict, pdbFile: FilePath) -> List[int]:
                 elif isinstance(selection[selctionKey], (str,int)):
                     selectionConditions.append(pdbDf[selctionKey] == selection[selctionKey])
                     
-            selectionConditionsCombined = np.logical_and.reduce(selectionConditions)
-            selectionDf = pdbDf[selectionConditionsCombined]
+            ## no conditions (every field is a wildcard) means select all atoms
+            if len(selectionConditions) == 0:
+                selectionDf = pdbDf
+            else:
+                selectionConditionsCombined = np.logical_and.reduce(selectionConditions)
+                selectionDf = pdbDf[selectionConditionsCombined]
             ## add to atomIndexes list
             atomIndexes += selectionDf.index.tolist()
     return atomIndexes
+
+#######################################################################
+def is_wildcard(value) -> bool:
+    """
+    Returns True if a custom selection field is a wildcard ("_" or, for backwards compatibility, "all")
+    """
+    return isinstance(value, str) and value in ("_", "all")
 
 #######################################################################
 def slice_pdb_file(trajectorySelection: Dict, inputPdb: FilePath, outputPdb: FilePath) -> FilePath:
@@ -105,10 +116,47 @@ def slice_pdb_file(trajectorySelection: Dict, inputPdb: FilePath, outputPdb: Fil
 
     outputDf: pd.DataFrame = inputDf.iloc[atomIndexes]
 
-    pdbUtils.df2pdb(outputDf, outputPdb)
+    write_pdb_df(outputDf, outputPdb)
 
     return outputPdb
 
 
+#######################################################################
+#######################################################################
+def format_pdb_coord(value: float, width: int = 8) -> str:
+    """
+    Formats a coordinate to fit the 8-character PDB column,
+    dropping decimal places if needed (e.g. -1023.423 -> -1023.42)
+    """
+    for decimals in (3, 2, 1, 0):
+        text = f"{value:>{width}.{decimals}f}"
+        if len(text) <= width:
+            return text
+    raise ValueError(f"Coordinate {value} is too large to write in PDB format")
 
 #######################################################################
+def write_pdb_df(pdbDf: pd.DataFrame, outputPdb: FilePath) -> FilePath:
+    """
+    Wrapper for pdbUtils.df2pdb that handles large coordinates
+    pdbUtils.df2pdb garbles coordinates that don't fit in 8 characters
+    (e.g. a ligand that has drifted far away in vacuum) - these columns are rewritten here
+    """
+    pdbUtils.df2pdb(pdbDf, outputPdb)
+
+    coords: np.ndarray = pdbDf[["X", "Y", "Z"]].to_numpy(dtype=float)
+    overflowRows: np.ndarray = np.any((coords <= -999.9995) | (coords >= 9999.9995), axis=1)
+    if not overflowRows.any():
+        return outputPdb
+
+    with open(outputPdb, "r") as f:
+        lines: List[str] = f.read().splitlines(keepends=True)
+    ## df2pdb writes one line per row, plus TER lines between chains
+    atomLineIndexes: List[int] = [i for i, line in enumerate(lines) if not line.startswith("TER")]
+    for rowIndex in np.flatnonzero(overflowRows):
+        lineIndex: int = atomLineIndexes[rowIndex]
+        line: str = lines[lineIndex]
+        x, y, z = coords[rowIndex]
+        lines[lineIndex] = line[:30] + format_pdb_coord(x) + format_pdb_coord(y) + format_pdb_coord(z) + line[54:]
+    with open(outputPdb, "w") as f:
+        f.writelines(lines)
+    return outputPdb

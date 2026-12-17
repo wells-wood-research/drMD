@@ -1,18 +1,35 @@
+/*
+ * drMD report theme: styled after a bedside patient monitor.
+ * Black screen, faint white graticule and white panel chrome, one phosphor colour per channel (--ch),
+ * large glowing numeric readouts in the side panel.
+ * Channel colours match MONITOR_COLORS in drReportAssets.py.
+ */
 :root {
     color-scheme: dark;
-    --bg: #000000;
-    --panel: #101010;
-    --panel-2: #181818;
-    --line: rgba(255, 255, 255, 0.16);
+    --screen: #000000;
+    --bezel: #050505;
+    --panel: #070707;
+    --panel-2: #121212;
+    --green: #39ff7a;
+    --cyan: #33e6ff;
+    --yellow: #ffe14d;
+    --orange: #ffa53d;
+    --magenta: #ff5cf0;
+    --red: #ff4d5e;
+    --white: #ffffff;
+    --ch: var(--green);
+    --line: rgba(255, 255, 255, 0.18);
+    --line-strong: rgba(255, 255, 255, 0.42);
+    --grid: rgba(255, 255, 255, 0.035);
     --text: #f5f5f5;
-    --muted: #d9d9d9;
-    --accent: #ffffff;
-    --accent-2: #f0f0f0;
-    --glow: rgba(255, 255, 255, 0.05);
-    --report-page-padding: 10px;
-    --report-panel-gap: 18px;
-    --report-panel-padding: 18px;
-    --report-card-radius: 18px;
+    --muted: #b8b8b8;
+    --accent: var(--white);
+    --accent-2: var(--white);
+    --font: Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", ui-monospace, monospace;
+    --report-page-padding: 12px;
+    --report-panel-gap: 14px;
+    --report-panel-padding: 14px;
+    --report-card-radius: 6px;
     --report-side-width: 360px;
     --report-side-max-width: 360px;
     --report-plot-height: 440px;
@@ -28,10 +45,24 @@
 body {
     margin: 0;
     min-height: 100vh;
-    background: #000000;
-    background-size: 22px 22px, 22px 22px, auto, auto;
+    background-color: var(--screen);
+    background-image:
+        linear-gradient(var(--grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
     color: var(--text);
-    font-family: "Space Mono", "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    font-family: var(--font);
+    font-variant-numeric: tabular-nums;
+}
+
+/* faint CRT scanlines over the whole screen */
+body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px);
+    z-index: 10;
 }
 
 .page,
@@ -41,43 +72,52 @@ body {
     padding: var(--report-page-padding);
 }
 
-
+/* ---------- header strip: patient / bed details ---------- */
 .meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 10px;
 }
 
 .meta-card {
+    --ch: var(--green);
     flex: 1 1 220px;
-    padding: 16px 18px;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: rgba(23, 26, 31, 0.92);
+    padding: 10px 14px 12px;
+    border: 1px solid color-mix(in srgb, var(--ch) 35%, transparent);
+    border-top: 3px solid var(--ch);
+    border-radius: var(--report-card-radius);
+    background: var(--panel);
 }
+
+.meta-card:nth-child(2) { --ch: var(--cyan); }
+.meta-card:nth-child(3) { --ch: var(--yellow); }
+.meta-card:nth-child(4) { --ch: var(--white); }
 
 .meta-card .label {
     display: block;
-    color: var(--muted);
-    font-size: 0.82rem;
+    color: var(--ch);
+    opacity: 0.8;
+    font-size: 0.72rem;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
-    margin-bottom: 8px;
+    letter-spacing: 0.14em;
+    margin-bottom: 6px;
 }
 
 .meta-card .value {
-    font-size: 1.05rem;
+    font-size: 1.15rem;
     font-weight: 700;
-    color: var(--text);
+    color: var(--ch);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--ch) 55%, transparent);
     word-break: break-word;
 }
 
+/* ---------- panels ---------- */
 .section {
-    margin-top: 22px;
+    margin-top: 14px;
     padding: var(--report-panel-padding);
     border: 1px solid var(--line);
     border-radius: var(--report-card-radius);
-    background: #000000;
+    background: rgba(0, 0, 0, 0.82);
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -90,17 +130,26 @@ body {
     justify-content: space-between;
     gap: 12px;
     align-items: baseline;
-    margin-bottom: 18px;
+    margin-bottom: 12px;
 }
 
 .section-head h2 {
     margin: 0;
-    font-size: 1.4rem;
-    letter-spacing: -0.02em;
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--white);
+}
+
+.section-head h2::before {
+    content: "\25B8\00A0";
+    opacity: 0.7;
 }
 
 .section-head span {
     color: var(--muted);
+    font-size: 0.8rem;
 }
 
 .vitals-layout,
@@ -110,7 +159,7 @@ body {
     grid-template-columns: var(--report-main-column) var(--report-side-column);
     gap: var(--report-panel-gap);
     align-items: stretch;
-    margin-top: 22px;
+    margin-top: 14px;
 }
 
 .vitals-main,
@@ -141,6 +190,7 @@ body {
     max-width: var(--report-side-max-width);
 }
 
+/* ---------- numeric readouts (the monitor's parameter boxes) ---------- */
 .info-panel,
 .info-card,
 .summary-card,
@@ -148,22 +198,23 @@ body {
 .charges-table-container > div,
 .asset-item {
     border: 1px solid var(--line);
-    border-radius: 16px;
+    border-radius: var(--report-card-radius);
     background: var(--panel);
 }
 
 .info-panel,
-.info-card,
 .summary-card,
 .info {
-    padding: 18px;
+    padding: 12px;
 }
 
 .info-panel-head {
-    margin: 0 0 12px;
-    font-size: 1rem;
-    font-weight: 800;
-    color: var(--accent-2);
+    margin: 0 0 10px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--muted);
 }
 
 .summary-row,
@@ -171,7 +222,7 @@ body {
 .summary-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
+    gap: 10px;
 }
 
 .simulation-info .info-grid,
@@ -182,7 +233,11 @@ body {
 .ccs-side .simulation-info-stack {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 10px;
+}
+
+.simulation-info .info-grid {
+    gap: 8px;
 }
 
 .simulation-info,
@@ -203,20 +258,90 @@ body {
     width: 100%;
 }
 
+.info-row,
+.info-card {
+    --ch: var(--green);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px 10px;
+    border: 1px solid color-mix(in srgb, var(--ch) 30%, transparent);
+    border-left: 3px solid var(--ch);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--ch) 5%, #000000);
+}
+
 .summary-card h3,
 .info-card h3,
 .info-grid h3,
 .plot-subsection h3,
 .plot-card h3,
 .ccs-pixel-map-viewer-header h3 {
-    color: var(--accent-2);
-    font-size: 1rem;
-    margin: 0 0 8px;
-    font-weight: 800;
+    color: var(--ch, var(--white));
+    font-size: 0.72rem;
+    margin: 0;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+}
+
+.info-row p,
+.info-card p {
+    margin: 0;
+    color: var(--ch);
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1.2;
+    text-shadow: 0 0 10px color-mix(in srgb, var(--ch) 60%, transparent);
+    word-break: break-word;
+}
+
+.info-row .unit,
+.info-card .unit {
+    font-size: 0.8rem;
+    font-weight: 400;
+    opacity: 0.75;
+    text-shadow: none;
+}
+
+/* the run-time summary and bias details are secondary readouts */
+.summary-grid .info-row,
+.info-row.secondary {
+    --ch: var(--yellow);
+}
+
+.summary-grid .info-row p,
+.info-row.secondary p {
+    font-size: 1.05rem;
+}
+
+/* a property that never converged raises an alarm, as a monitor would */
+.info-row.alarm {
+    --ch: var(--red);
+}
+
+.info-row.alarm::after {
+    content: "ALARM";
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: var(--red);
+    color: #000000;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    animation: alarm-blink 1.2s steps(1, end) infinite;
+}
+
+@keyframes alarm-blink {
+    50% { opacity: 0.25; }
 }
 
 .info {
-    margin-bottom: 20px;
+    margin-bottom: 14px;
 }
 
 .info strong,
@@ -226,9 +351,6 @@ h3 strong {
 }
 
 .summary-card p,
-.info-card p,
-.info-grid p,
-.info-row p,
 .plot-note,
 .empty-state,
 .info p,
@@ -238,54 +360,57 @@ h3 strong {
     line-height: 1.55;
 }
 
-.info-row {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
+/* ---------- channel selector tabs ---------- */
 .vitals-tabs,
 .rmsd-tabs,
 .ccs-tabs {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 12px;
+    gap: 8px;
+    margin-bottom: 10px;
 }
 
 .vitals-tab-btn,
 .rmsd-tab-btn,
 .ccs-tab-btn {
+    --ch: var(--white);
     appearance: none;
     font-family: inherit;
-    font-size: 0.95rem;
-    color: var(--muted);
-    background: rgba(23, 26, 31, 0.96);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 11px 16px;
+    font-size: 0.78rem;
+    color: color-mix(in srgb, var(--ch) 70%, #000000);
+    background: #000000;
+    border: 1px solid color-mix(in srgb, var(--ch) 30%, transparent);
+    border-radius: 4px;
+    padding: 8px 12px;
     cursor: pointer;
     font-weight: 700;
-    letter-spacing: 0.01em;
-    transition: transform 0.18s ease, border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .vitals-tab-btn:hover,
 .rmsd-tab-btn:hover,
 .ccs-tab-btn:hover {
-    color: var(--text);
-    border-color: rgba(255, 255, 255, 0.30);
-    transform: translateY(-1px);
+    color: var(--ch);
+    border-color: color-mix(in srgb, var(--ch) 60%, transparent);
 }
 
 .vitals-tab-btn.active,
 .rmsd-tab-btn.active,
 .ccs-tab-btn.active {
-    background: #ffffff;
-    color: #111111;
-    border-color: transparent;
-    box-shadow: none;
+    color: var(--ch);
+    background: color-mix(in srgb, var(--ch) 14%, #000000);
+    border-color: var(--ch);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--ch) 40%, transparent);
+    text-shadow: 0 0 6px color-mix(in srgb, var(--ch) 70%, transparent);
+}
+
+.vitals-tab-btn:focus-visible,
+.rmsd-tab-btn:focus-visible,
+.ccs-tab-btn:focus-visible {
+    outline: 2px solid var(--white);
+    outline-offset: 2px;
 }
 
 .vitals-tab-panels,
@@ -295,7 +420,6 @@ h3 strong {
     border: 1px solid var(--line);
     border-radius: var(--report-card-radius);
     overflow: hidden;
-    box-shadow: none;
     height: 100%;
 }
 
@@ -315,6 +439,7 @@ h3 strong {
     height: 100%;
 }
 
+/* ---------- waveform screens ---------- */
 .plot-frame,
 .plot-card,
 .ccs-viz-wrapper,
@@ -323,13 +448,13 @@ h3 strong {
 .asset-preview iframe,
 .asset-preview canvas {
     border: 1px solid var(--line);
-    border-radius: 16px;
+    border-radius: var(--report-card-radius);
     overflow: hidden;
 }
 
 .plot-frame,
 .plot-card {
-    background: #021108;
+    background: #000000;
     min-height: var(--report-plot-height);
 }
 
@@ -338,9 +463,8 @@ h3 strong {
 }
 
 .plot-card h3 {
-    margin: 0;
-    padding: 14px 16px 8px;
-    background: linear-gradient(180deg, rgba(31, 35, 42, 0.96), rgba(17, 19, 23, 0.96));
+    padding: 10px 14px 8px;
+    background: var(--panel-2);
     border-bottom: 1px solid var(--line);
 }
 
@@ -363,12 +487,17 @@ h3 strong {
     height: 100%;
     max-height: none;
     border: 0;
-    background: #021108;
+    background: #000000;
     flex: 1 1 auto;
 }
 
 .plot-subsection {
-    margin-top: 18px;
+    margin-top: 0;
+    padding-top: 10px;
+}
+
+.plot-subsection h3 {
+    padding: 0 12px 8px;
 }
 
 .plot-actions,
@@ -378,7 +507,7 @@ h3 strong {
 
 .plot-note {
     margin-top: 12px;
-    font-size: 0.92rem;
+    font-size: 0.85rem;
 }
 
 .csv-previews {
@@ -387,31 +516,35 @@ h3 strong {
     gap: 8px;
 }
 
+/* ---------- soft keys ---------- */
 .csv-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 8px;
     align-items: flex-start;
 }
 
 .csv-download-btn {
     appearance: none;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: rgba(23, 26, 31, 0.96);
-    color: var(--accent);
-    padding: 7px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: #000000;
+    color: var(--white);
+    padding: 6px 10px;
     cursor: pointer;
     font: inherit;
-    font-size: 0.9rem;
+    font-size: 0.75rem;
     font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
     text-decoration: none;
+    text-shadow: none;
     display: inline-block;
 }
 
 .csv-download-btn:hover {
-    border-color: rgba(255, 255, 255, 0.30);
-    color: var(--text);
+    border-color: var(--white);
+    background: color-mix(in srgb, var(--white) 12%, #000000);
 }
 
 .embedded-csv {
@@ -421,7 +554,7 @@ h3 strong {
 .embedded-csv > summary {
     cursor: pointer;
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 0.85rem;
 }
 
 .csv-content {
@@ -429,16 +562,17 @@ h3 strong {
     max-height: 240px;
     overflow: auto;
     white-space: pre;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.8rem;
+    font-family: var(--font);
+    font-size: 0.78rem;
     line-height: 1.4;
     border: 1px solid var(--line);
-    border-radius: 10px;
-    background: #0f1115;
+    border-radius: 4px;
+    background: #000000;
     color: var(--muted);
     padding: 10px;
 }
 
+/* ---------- tables ---------- */
 table,
 .summary-table {
     width: 100%;
@@ -460,32 +594,35 @@ td,
 .summary-table th,
 .summary-table td {
     border: 1px solid var(--line);
-    padding: 10px 12px;
+    padding: 8px 10px;
     text-align: left;
 }
 
 th,
 .summary-table th {
-    background: rgba(31, 35, 42, 0.96);
-    color: var(--accent);
+    background: var(--panel-2);
+    color: var(--white);
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
 }
 
 td,
 .summary-table td {
-    background: rgba(19, 22, 27, 0.96);
+    background: #000000;
 }
 
 .table-wrap {
     overflow-x: auto;
-    border-radius: 14px;
+    border-radius: var(--report-card-radius);
     border: 1px solid var(--line);
 }
 
 .charges-table-container {
     display: flex;
     flex-wrap: wrap;
-    gap: 18px;
-    margin-bottom: 26px;
+    gap: 14px;
+    margin-bottom: 20px;
 }
 
 .charges-table-container > div {
@@ -499,7 +636,7 @@ td,
     flex-direction: column;
     align-items: center;
     gap: 14px;
-    margin-bottom: 26px;
+    margin-bottom: 20px;
 }
 
 .ccs-viz-wrapper {
@@ -507,7 +644,7 @@ td,
     width: 100%;
     max-width: 900px;
     min-height: var(--report-plot-height);
-    background: #021108;
+    background: #000000;
     flex: 1 1 auto;
 }
 
@@ -523,13 +660,12 @@ td,
     width: 100%;
     max-width: 900px;
     display: block;
-    border: 1px solid #2a2f36;
 }
 
 .asset-list {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 12px;
 }
 
 .asset-item {
@@ -539,7 +675,7 @@ td,
 .asset-preview {
     width: 100%;
     min-height: 220px;
-    background: #021108;
+    background: #000000;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -560,7 +696,6 @@ td,
     image-rendering: crisp-edges;
     height: auto;
     min-height: 0;
-    background: #0f1115;
 }
 
 .asset-meta {
@@ -571,21 +706,24 @@ td,
     padding: 10px 12px;
     border-top: 1px solid var(--line);
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 0.85rem;
 }
 
+/* ---------- CCS pixel map inset ---------- */
 .ccs-pixel-map-viewer-header {
+    --ch: var(--cyan);
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
 }
 
 .ccs-pixel-map-viewer-label {
-    color: #ffffff;
+    color: var(--cyan);
     font-weight: 700;
-    font-size: 0.85em;
+    font-size: 0.95rem;
+    text-shadow: 0 0 8px color-mix(in srgb, var(--cyan) 55%, transparent);
 }
 
 .ccs-pixel-map-image-wrap {
@@ -593,11 +731,31 @@ td,
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid #2a2f36;
-    background: #0f1115;
-    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--cyan) 35%, transparent);
+    background: #000000;
+    border-radius: var(--report-card-radius);
     overflow: hidden;
     min-height: 220px;
+}
+
+.ccs-pixel-map-image-wrap img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 640px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
+.ccs-pixel-map-viewer-note {
+    margin-top: 10px;
+    font-size: 0.85rem;
+}
+
+.ccs-pixel-map-viewer-note .report-link {
+    display: inline-block;
+    margin-top: 8px;
 }
 
 .ccs-pixel-map-image-wrap canvas {
@@ -613,16 +771,30 @@ td,
 .asset-meta a,
 .report-link,
 .ccs-meta a {
-    color: var(--accent);
+    color: var(--white);
     text-decoration: underline;
 }
 
+/* "no signal" placeholder */
 .empty-state {
     padding: 18px;
-    border-radius: 16px;
-    background: var(--panel-2);
-    color: var(--muted);
-    border: 1px dashed #3b424c;
+    border-radius: var(--report-card-radius);
+    background: #000000;
+    color: var(--orange);
+    border: 1px dashed color-mix(in srgb, var(--orange) 55%, transparent);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 0.85rem;
+}
+
+.empty-state::before {
+    content: "--- ";
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .info-row.alarm::after {
+        animation: none;
+    }
 }
 
 @media (max-width: 980px) {
