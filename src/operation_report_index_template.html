@@ -3,282 +3,142 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Final Report Index</title>
-    <link rel="stylesheet" href="operation_report_index.css">
+    <title>drMD Report - {{ batchName }}</title>
+    <link rel="stylesheet" href="assets/operation_report_index.css">
 </head>
 <body>
-    <div class="page">
-        {% if proteinEntries %}
-        {% set initialPreview = proteinEntries|first %}
-        {% else %}
-        {% set initialPreview = None %}
-        {% endif %}
+    {% set channelColors = {"Vitals": "var(--green)", "RMSD / RMSF": "var(--cyan)", "Free Energy": "var(--yellow)", "CCS": "var(--magenta)"} %}
+    <header class="topbar">
+        <div class="brand-block">
+            <div class="brand">drMD <span class="brand-sub">Central Monitor</span></div>
+            <div class="batch">{{ batchName }}</div>
+        </div>
+        <svg class="ecg" viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true">
+            <path class="ecg-base" pathLength="1000" d="M0 24 H34 l5 -4 5 4 H56 l3 5 5 -27 5 32 4 -10 H90 l7 -6 7 6 H134 l5 -4 5 4 H156 l3 5 5 -27 5 32 4 -10 H190 l7 -6 7 6 H234 l5 -4 5 4 H256 l3 5 5 -27 5 32 4 -10 H290 l7 -6 7 6 H334 l5 -4 5 4 H356 l3 5 5 -27 5 32 4 -10 H390 l5 -3 5 3"/>
+            <path class="ecg-sweep" pathLength="1000" d="M0 24 H34 l5 -4 5 4 H56 l3 5 5 -27 5 32 4 -10 H90 l7 -6 7 6 H134 l5 -4 5 4 H156 l3 5 5 -27 5 32 4 -10 H190 l7 -6 7 6 H234 l5 -4 5 4 H256 l3 5 5 -27 5 32 4 -10 H290 l7 -6 7 6 H334 l5 -4 5 4 H356 l3 5 5 -27 5 32 4 -10 H390 l5 -3 5 3"/>
+        </svg>
+        <div class="readouts">
+            <div class="readout" style="--ch: var(--green)"><span class="readout-label">Ops</span><span class="readout-value">{{ operations|length }}</span></div>
+            <div class="readout" style="--ch: var(--cyan)"><span class="readout-label">Steps</span><span class="readout-value">{{ steps|length }}</span></div>
+            <div class="readout" style="--ch: var(--yellow)"><span class="readout-label">Reports</span><span class="readout-value">{{ reportCount }}</span></div>
+        </div>
+        <div class="summary">
+            <span>Generated {{ generated }}</span>
+            {% if methodsHref %}<a class="soft-key" href="{{ methodsHref }}" target="_blank" rel="noopener">Methods</a>{% endif %}
+        </div>
+    </header>
 
-        <section class="report-menu-card" aria-labelledby="report-menu-title">
-            <div class="report-table-head">
-                <h2 id="report-menu-title">drMD Reports</h2>
-                {% if proteinEntries %}
-                <span>{{ proteinEntries|length }} report{% if proteinEntries|length != 1 %}s{% endif %}</span>
-                {% endif %}
-            </div>
-            {% if proteinEntries %}
-            <div class="report-menu-body">
-                <div class="menu-field">
-                    <label class="menu-label" for="operation-select">Operation</label>
-                    <select class="report-select" id="operation-select" aria-label="Select an operation">
-                        {% for operation in operationEntries %}
-                        <option value="{{ operation.operationName }}" {% if initialPreview and operation.operationName == initialPreview.operationName %}selected{% endif %}>
-                            {{ operation.operationName }}
-                        </option>
-                        {% endfor %}
-                    </select>
+    <div class="layout">
+        <nav class="sidebar" aria-label="Reports">
+            {% for operation in operations %}
+            <details class="operation" open>
+                <summary>{{ operation.name }}</summary>
+                {% for group in operation.groups %}
+                <div class="group">
+                    <div class="group-label">
+                        {{ group.protein }}{% if group.run %} <span class="run">{{ group.run }}</span>{% endif %}
+                    </div>
+                    {% for step in group.steps %}
+                    <a class="step-link" href="{{ step.reports[0].href }}" target="report-viewer" data-step-id="{{ step.id }}">
+                        {{ step.step }}
+                        <span class="report-count">{{ step.reports|length }}</span>
+                    </a>
+                    {% endfor %}
                 </div>
-                <div class="menu-field">
-                    <label class="menu-label" for="protein-select">Protein</label>
-                    <select class="report-select" id="protein-select" aria-label="Select a protein">
-                        {% for entry in proteinEntries if initialPreview and entry.operationName == initialPreview.operationName %}
-                        <option value="{{ entry.reportRelPath }}" data-operation="{{ entry.operationName }}" data-protein="{{ entry.proteinName }}" {% if entry.reportRelPath == initialPreview.reportRelPath %}selected{% endif %}>
-                            {{ entry.proteinName }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </div>
-            {% else %}
-            <div class="preview-meta">No protein reports were found.</div>
-            {% endif %}
-        </section>
+                {% endfor %}
+            </details>
+            {% endfor %}
+        </nav>
 
-        {% if initialPreview %}
-        <section class="preview-card" aria-labelledby="selected-report-title">
-            <div class="preview-head">
-                <div>
-                    <h2 id="selected-report-title">Selected Report</h2>
+        <main class="viewer">
+            <div class="viewer-head">
+                <div class="breadcrumb" id="breadcrumb">
+                    {% set first = steps[0] %}
+                    {{ first.operation }}{% if first.run %} / {{ first.run }}{% endif %} / {{ first.protein }} / {{ first.step }}
                 </div>
-                <p id="selected-report-meta">{{ initialPreview.operationName }} / {{ initialPreview.proteinName }}</p>
-            </div>
-            <iframe
-                class="preview-frame"
-                id="selected-report-frame"
-                src="{{ initialPreview.reportRelPath }}"
-                title="{{ initialPreview.operationName }} / {{ initialPreview.proteinName }}"
-                scrolling="no"
-            ></iframe>
-        </section>
-        {% else %}
-        <section class="preview-card" aria-labelledby="selected-report-title">
-            <div class="preview-head">
-                <div>
-                    <h2 id="selected-report-title">Selected Report</h2>
+                <div class="report-tabs" id="report-tabs" role="tablist" aria-label="Reports for this step">
+                    {% for report in first.reports %}
+                    <a class="report-tab{% if loop.first %} active{% endif %}" style="--ch: {{ channelColors.get(report.title, 'var(--green)') }}" href="{{ report.href }}" target="report-viewer" role="tab">{{ report.title }}</a>
+                    {% endfor %}
                 </div>
-                <p id="selected-report-meta">No reports available</p>
+                <a class="open-direct" id="open-direct" href="{{ first.reports[0].href }}" target="_blank" rel="noopener">Open in new tab</a>
             </div>
-            <div class="preview-meta">No report is available to preview.</div>
-        </section>
-        {% endif %}
+            <iframe class="report-frame" id="report-viewer" name="report-viewer"
+                    src="{{ first.reports[0].href }}" title="Selected report"></iframe>
+        </main>
     </div>
 
     <script>
         (function () {
-            var previewFrame = document.getElementById('selected-report-frame');
-            var previewMeta = document.getElementById('selected-report-meta');
-            var operationSelect = document.getElementById('operation-select');
-            var proteinSelect = document.getElementById('protein-select');
-            var openSelected = document.getElementById('open-selected-report');
-            var proteinEntries = {{ proteinEntries | tojson }};
+            var steps = {{ steps | tojson }};
+            var channelColors = {{ channelColors | tojson }};
+            var byId = {};
+            steps.forEach(function (step) { byId[step.id] = step; });
 
-            function suppressFrameScrollbars(frame, doc) {
-                if (!frame) {
-                    return;
+            var viewer = document.getElementById('report-viewer');
+            var tabs = document.getElementById('report-tabs');
+            var breadcrumb = document.getElementById('breadcrumb');
+            var openDirect = document.getElementById('open-direct');
+            var stepLinks = document.querySelectorAll('.step-link');
+
+            function show(stepId, reportIndex, updateHash) {
+                var step = byId[stepId] || steps[0];
+                var index = Math.min(Math.max(reportIndex || 0, 0), step.reports.length - 1);
+                var report = step.reports[index];
+
+                // replace() keeps report switches out of the iframe's own history
+                if (viewer.getAttribute('src') !== report.href) {
+                    viewer.contentWindow.location.replace(report.href);
+                    viewer.setAttribute('src', report.href);
                 }
-                frame.setAttribute('scrolling', 'no');
-                frame.style.overflow = 'hidden';
-                if (!doc) {
-                    return;
-                }
-                if (doc.documentElement) {
-                    doc.documentElement.style.overflow = 'hidden';
-                }
-                if (doc.body) {
-                    doc.body.style.overflow = 'hidden';
-                }
-            }
+                openDirect.href = report.href;
+                breadcrumb.textContent = [step.operation, step.run, step.protein, step.step]
+                    .filter(Boolean).join(' / ');
 
-            function groupByOperation(entries) {
-                return entries.reduce(function (accumulator, entry) {
-                    var operationName = entry.operationName;
-                    if (!accumulator[operationName]) {
-                        accumulator[operationName] = [];
-                    }
-                    accumulator[operationName].push(entry);
-                    return accumulator;
-                }, {});
-            }
-
-            var entriesByOperation = groupByOperation(proteinEntries || []);
-
-            function sizePreviewFrame(frame) {
-                if (!frame || !frame.contentWindow || !frame.contentWindow.document) {
-                    return;
-                }
-                try {
-                    var doc = frame.contentWindow.document;
-                    suppressFrameScrollbars(frame, doc);
-                    var reportBounds = doc.querySelector('.report-bounds');
-                    var boundsHeight = 0;
-                    if (reportBounds) {
-                        var rect = reportBounds.getBoundingClientRect();
-                        var style = doc.defaultView && doc.defaultView.getComputedStyle
-                            ? doc.defaultView.getComputedStyle(reportBounds)
-                            : null;
-                        var marginTop = style ? parseFloat(style.marginTop) || 0 : 0;
-                        var marginBottom = style ? parseFloat(style.marginBottom) || 0 : 0;
-                        boundsHeight = rect.height + marginTop + marginBottom;
-                    }
-                    var docRoot = doc.documentElement || doc.body;
-                    var body = doc.body || {};
-                    var height = Math.max(
-                        boundsHeight,
-                        docRoot ? (docRoot.scrollHeight || 0) : 0,
-                        body.scrollHeight || 0,
-                        docRoot ? (docRoot.offsetHeight || 0) : 0,
-                        body.offsetHeight || 0,
-                        docRoot ? (docRoot.clientHeight || 0) : 0,
-                        body.clientHeight || 0,
-                        220
-                    );
-                    frame.style.height = (height + 10) + 'px';
-                } catch (error) {
-                    suppressFrameScrollbars(frame, null);
-                    frame.style.height = '240px';
-                }
-            }
-
-            function refreshPreviewFrame() {
-                if (!previewFrame) {
-                    return;
-                }
-                sizePreviewFrame(previewFrame);
-                window.setTimeout(function () {
-                    sizePreviewFrame(previewFrame);
-                }, 150);
-                window.setTimeout(function () {
-                    sizePreviewFrame(previewFrame);
-                }, 450);
-                window.setTimeout(function () {
-                    sizePreviewFrame(previewFrame);
-                }, 900);
-            }
-
-            function setPreview(src, title) {
-                if (!previewFrame || !src) {
-                    return;
-                }
-
-                previewFrame.src = src;
-                previewFrame.title = title;
-                previewFrame.setAttribute('scrolling', 'no');
-                previewFrame.style.overflow = 'hidden';
-                previewFrame.onload = function () {
-                    refreshPreviewFrame();
-                };
-                if (!window.__reportPreviewResizeBound) {
-                    window.__reportPreviewResizeBound = true;
-                    window.addEventListener('resize', refreshPreviewFrame);
-                }
-                if (previewMeta) {
-                    previewMeta.textContent = title;
-                }
-                if (openSelected) {
-                    openSelected.href = src;
-                }
-            }
-
-            function rebuildProteinOptions(operationName, preferredProtein) {
-                if (!proteinSelect) {
-                    return null;
-                }
-
-                proteinSelect.innerHTML = '';
-                var operationProteinEntries = entriesByOperation[operationName] || [];
-                var selectedEntry = null;
-
-                operationProteinEntries.forEach(function (entry, index) {
-                    var option = document.createElement('option');
-                    option.value = entry.reportRelPath;
-                    option.textContent = entry.proteinName;
-                    option.setAttribute('data-operation', entry.operationName);
-                    option.setAttribute('data-protein', entry.proteinName);
-
-                    var shouldSelect = false;
-                    if (preferredProtein && entry.proteinName === preferredProtein) {
-                        shouldSelect = true;
-                    } else if (!preferredProtein && index === 0) {
-                        shouldSelect = true;
-                    }
-
-                    if (shouldSelect) {
-                        option.selected = true;
-                        selectedEntry = entry;
-                    }
-
-                    proteinSelect.appendChild(option);
+                tabs.innerHTML = '';
+                step.reports.forEach(function (item, i) {
+                    var tab = document.createElement('a');
+                    tab.className = 'report-tab' + (i === index ? ' active' : '');
+                    tab.style.setProperty('--ch', channelColors[item.title] || 'var(--green)');
+                    tab.href = item.href;
+                    tab.target = 'report-viewer';
+                    tab.setAttribute('role', 'tab');
+                    tab.setAttribute('aria-selected', i === index ? 'true' : 'false');
+                    tab.textContent = item.title;
+                    tab.addEventListener('click', function (event) {
+                        event.preventDefault();
+                        show(step.id, i, true);
+                    });
+                    tabs.appendChild(tab);
                 });
 
-                if (!selectedEntry && operationProteinEntries.length > 0) {
-                    selectedEntry = operationProteinEntries[0];
-                    proteinSelect.selectedIndex = 0;
-                }
-
-                return selectedEntry;
-            }
-
-            function updateFromProteinSelection() {
-                if (!operationSelect || !proteinSelect) {
-                    return;
-                }
-
-                var selectedOption = proteinSelect.options[proteinSelect.selectedIndex];
-                if (!selectedOption) {
-                    return;
-                }
-
-                var src = selectedOption.value;
-                var proteinName = selectedOption.getAttribute('data-protein') || '';
-                var title = operationSelect.value + ' / ' + proteinName;
-                setPreview(src, title);
-            }
-
-            if (operationSelect && proteinSelect) {
-                operationSelect.addEventListener('change', function () {
-                    var selectedEntry = rebuildProteinOptions(operationSelect.value, null);
-                    if (!selectedEntry && previewMeta) {
-                        previewMeta.textContent = operationSelect.value + ' / No protein reports found';
-                    }
-                    if (selectedEntry) {
-                        setPreview(
-                            selectedEntry.reportRelPath,
-                            selectedEntry.operationName + ' / ' + selectedEntry.proteinName
-                        );
-                    }
+                stepLinks.forEach(function (link) {
+                    var active = link.getAttribute('data-step-id') === step.id;
+                    link.classList.toggle('active', active);
+                    if (active) { link.setAttribute('aria-current', 'page'); }
+                    else { link.removeAttribute('aria-current'); }
                 });
 
-                proteinSelect.addEventListener('change', function () {
-                    updateFromProteinSelection();
-                });
-
-                var initialOperation = operationSelect.value;
-                var initialProtein = proteinSelect.options[proteinSelect.selectedIndex]
-                    ? proteinSelect.options[proteinSelect.selectedIndex].getAttribute('data-protein')
-                    : null;
-                var initialEntry = rebuildProteinOptions(initialOperation, initialProtein);
-                if (initialEntry) {
-                    setPreview(
-                        initialEntry.reportRelPath,
-                        initialEntry.operationName + ' / ' + initialEntry.proteinName
-                    );
+                if (updateHash) {
+                    var hash = '#' + encodeURIComponent(step.id) + (index ? '~' + index : '');
+                    if (window.location.hash !== hash) { history.pushState(null, '', hash); }
                 }
             }
+
+            function fromHash() {
+                var hash = decodeURIComponent(window.location.hash.replace(/^#/, ''));
+                var parts = hash.split('~');
+                show(parts[0], parseInt(parts[1] || '0', 10) || 0, false);
+            }
+
+            stepLinks.forEach(function (link) {
+                link.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    show(link.getAttribute('data-step-id'), 0, true);
+                });
+            });
+            window.addEventListener('popstate', fromHash);
+            fromHash();
         })();
     </script>
 </body>

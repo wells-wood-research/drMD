@@ -2,10 +2,6 @@ hardwareInfo:
   parallelCPU: 1
   platform: CUDA
   subprocessCpus: 1
-esiInfo:
-  esiCount:
-  mode:
-  cutoff:
 prep:
   - proteinName:
     ligands:
@@ -23,8 +19,6 @@ prep:
     boxSize:
     radius:
     center:
-    charge:
-    chargeMethod:
     forcefield:
       protein:
       water:

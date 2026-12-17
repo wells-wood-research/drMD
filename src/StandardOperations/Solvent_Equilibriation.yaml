@@ -46,7 +46,7 @@ simulationInfo:
 ########################################################################
   - stepName: 05_Equilibriation
     simulationType: NpT
-    duration: 10 ns
+    duration: 100 ns
     timestep: 2 fs
     heavyProtons: False
     temperature: 300

@@ -3,40 +3,36 @@ import os
 from os import path as p
 import numpy as np
 import yaml
-import itertools
 import argpass
 import re
 import shlex
 import pytraj as pt
 import subprocess
-from subprocess import run
 from StandardOperations import drManual
 from ESIWing.SpecialistEquipment import  drESI
-from drOperationReportIndex import build_operation_report_index
-import textwrap
+from drOperationReportIndex import build_operation_report_index, BUNDLE_DIRNAME
 import MDAnalysis as mda
 import io
 import logging
 import select
 import sys
-from shutil import copy, copy2, copyfile
+from shutil import copy2, copyfile, rmtree
+import math
+import copy
 from csv import DictReader, DictWriter
 
 ## ERROR HANDLING ##
-import traceback
-import inspect
 
 ## PARALLELISATION LIBRARIES
-from tqdm import tqdm
-from tqdm.contrib.concurrent import process_map
-import matplotlib.pyplot as plt
-import matplotlib.colors as mcolors
-from concurrent.futures.process import BrokenProcessPool
-
 
 
 ## CLEAN CODE
-from typing import Optional, Dict, Tuple
+from typing import Optional, Tuple
+
+## operation types drReferral knows how to run (case-insensitive in configs)
+OPERATION_TYPES: Tuple[str, ...] = ("Solution", "Vacuum", "VacuumCM", "ESI")
+## a VacuumCM operation longer than this many 20 ps chunks prints a warning
+CM_CHUNK_WARNING_LIMIT: int = 50
 
 class DirectoryPath:
     def __init__(self, path: str):
@@ -65,212 +61,695 @@ def main(batchConfigYaml: Optional[FilePath] = None) -> None:
     Runs drMD
 
     Args:
-        Nothing
+        batchConfigYaml (Optional[FilePath]): Path to the batch config YAML file. Ignored when run from the command line, where it is read from the arguments.
     Returns:
         Nothing
     '''
     if __name__ == "__main__":
         batchConfigYaml: FilePath = get_config_input_arg()
-        ## read bacth config file into a dictionary
-    try:
-        batchConfig: dict = read_input_yaml(batchConfigYaml)
-    except (FileNotFoundError, yaml.YAMLError, KeyError, typeError, ValueError) as e:
-        drSplash.print_config_error(e)
-        ## unpack batchConfig into variables for this function
+    ## read batch config file into a dictionary
+    batchConfig: dict = load_batch_config(batchConfigYaml)
 
-    ## Establish file directories and pdbFiles
+    ## Establish file directories (listing the input PDBs fails early if inputDir does not exist)
     outDir: DirectoryPath = batchConfig["pathInfo"]["outputDir"]
-    pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
-    pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"]
-    drMD_src = p.dirname(p.abspath(__file__))
+    list_pdb_files(batchConfig["pathInfo"]["inputDir"])
+
+    ## every drMD run below adds its HTML reports to one portable report in this output directory
+    ## (read by ExaminationRoom.drFullReport in each wing; inherited by the drMD subprocesses)
+    os.environ["DRMD_REPORT_ROOT"] = p.abspath(outDir)
 
     ## Checks to see if the config file has multiple "Operations" or is just a standard config file
     if batchConfig.get('Operations') != None:
-        combinedReport= p.join(outDir, "Full_Methods_Report.md")
-        try:
-            os.remove(combinedReport)
-        except FileNotFoundError:
-            pass
-
-        ## creates a new file for the new config files
-        try:
-            os.makedirs("Config_Files")
-        except FileExistsError:
-            print(f"Directory Config_Files already exists.")
-        except PermissionError:
-            print(f"Permission denied: Unable to create Config_Files.")
-        except Exception as e:
-            print(f"An error occurred: {e}")
-        
-        ## Process and run each "Operation"
-        for Procedure in batchConfig['Operations']:
-
-            
-            
-            ## finds all pdb files in the input file
-            pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
-            
-            ## to run multiple drMD simulations one after the other, pdb files needed to be collated through aftercare
-            ## This copys trajectory pdb files as well as the save pdb files.
-            ## the trajectory files are deleted to prevent reducndancy
-            if p.exists(f"{pdbDir}/trajectory.pdb"):
-                os.remove(f"{pdbDir}/trajectory.pdb")
-            pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"]
-
-            ##sets up a new outDir for each opperation
-            newOutDir= outDir+ f"/{Procedure['OperationName']}"
-            (batchConfig["pathInfo"]).update({"outputDir": newOutDir} )
-
-            ## handles "condensed" config files that use standard operations configs found in "StandardOpperations"
-            if Procedure.get('simulationInfo') == None:
-                simulationInfo= drManual.standardOperation(Procedure['OperationName'])
-                if simulationInfo != None:
-                    Procedure.update( {'simulationInfo': simulationInfo['simulationInfo']})
-                type= drManual.getSimulationType(Procedure['OperationName'])
-                Procedure.update({'type': type})
-
-            ## Handles the diffrent system types (solution phase, gas phase and ESI simulations)
-            if Procedure["type"] == "Solution":
-                write_referral(batchConfig, Procedure)
-                Procedure_Name= Procedure["OperationName"]
-                drMDCommand = build_drmd_command("SolutionWing", f"Config_Files/{Procedure_Name}.yaml")
-                Run_drMD(drMDCommand)
-            elif Procedure["type"] == "Vacuum":
-                ## removes water from the PDB files
-                for PDB in pdbFiles:
-                    Water_Count= Count_Water(PDB)
-                    if Water_Count !=0:
-                        Remove_Solvent(PDB)
-                write_referral(batchConfig, Procedure)
-                Procedure_Name= Procedure["OperationName"]
-                drMDCommand = build_drmd_command("GasWing", f"Config_Files/{Procedure_Name}.yaml")
-                Run_drMD(drMDCommand)
-
-            elif Procedure["type"] == "ESI":
-                if Procedure.get("mode") == None:
-                    mode= "Positive"
-                else:
-                    mode= Procedure["mode"]
-                ESI_Count= 0
-                Procedure_Name= Procedure["OperationName"]
-                for PDB in pdbFiles:
-                    Water_Count = Count_Water(PDB)
-
-                ## while ther is still water in the pdb
-                while Water_Count >=1:
-                    if Procedure.get("miscInfo") == None:
-                        charge= batchConfig["miscInfo"]["charge"]
-                    elif batchConfig.get("miscInfo") == None:
-                        charge= Procedure["miscInfo"]["charge"]
-                    ## sets up an incremented ESI simulation
-                    ESI_Count +=1
-                    simulationInfo= drESI.ESIOperation(ESI_Count, Water_Count)
-                    Procedure.update( {'simulationInfo': simulationInfo['simulationInfo']})
-                    pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
-                    if p.exists(f"{pdbDir}/trajectory.pdb"):
-                        os.remove(f"{pdbDir}/trajectory.pdb")
-                    pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"]
-                    newOutDir= outDir+ f"/{Procedure_Name}/ESI_{ESI_Count}"
-                    (batchConfig["pathInfo"]).update({"outputDir": newOutDir})
-
-                    ## if no cutoff is specified, use the defult of 10 nanometers
-                    if  Procedure.get('cutoff') == None:
-                        cutoff= 100
-                        Procedure.update({'cutoff': cutoff})
-                    else:
-                        cutoff= Procedure['cutoff']
-
-                    ## Removes all waters outside the cutoff distance 
-
-                    Do_Prep= True
-                    for PDBs in pdbFiles:
-                        if PDBs.find(f"ESI_{ESI_Count}") != -1:
-                            Do_Prep=False
-                    if Do_Prep == False:
-                        for PDBs in pdbFiles:
-                            if PDBs.find(f"ESI_{ESI_Count}") == -1:
-                                os.remove(PDBs)
-                    else:
-                        for PDBs in pdbFiles:
-                            if PDBs.find(f"ESI_{ESI_Count}") == -1:
-                                drESI.ESI_Handler(cutoff, PDBs, ESI_Count, mode, charge)
-                    Procedure.update({'OperationName': f'ESI_{ESI_Count}'})
-
-                    ## run the simulation with the new pdb file
-                    write_referral(batchConfig, Procedure)
-                    drMDCommand = build_drmd_command("ESIWing", f"Config_Files/{Procedure_Name}_{ESI_Count}.yaml")
-                    Run_drMD(drMDCommand)
-
-                    ## input directory is the directory that contains the outputs from the previous simulation
-                    newInDir= newOutDir+ "/00_collated_pdbs/"+ Procedure["simulationInfo"][-1]["stepName"]
-                    (batchConfig["pathInfo"]).update({"inputDir": newInDir})
-                    pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
-                    pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"]
-
-                    ## counts how much water is left in the pdb structure
-                    for PDB in pdbFiles:
-                        Water_Count = Count_Water(PDB)
-
-                        ## if a maximum iteration has been specified, stop the simulations when reached
-                        if Procedure.get("maxESIIter") != None:
-                            if ESI_Count >= Procedure["maxESIIter"]:
-                                Water_Count=0
-                combine_simulation_ESI(outDir, batchConfig)
-                
-            elif Procedure["type"] == "VacuumCM":
-                Procedure_Name= Procedure["OperationName"]
-                totalDuration= Procedure["simulationInfo"][-1]["duration"] 
-                if totalDuration.find("ns") != -1:
-                    totalDuration= float(totalDuration.replace("ns", ""))*1000
-                elif totalDuration.find("ps") != -1:
-                    totalDuration= float(totalDuration.replace("ps", ""))
-                totalSims= totalDuration/20
-                for I in range(int(totalSims)):
-                    Procedure["simulationInfo"][-1]["duration"]= "20 ps"
-                    newOutDir= outDir+ f"/{Procedure_Name}/CM_{I+1}"
-                    (batchConfig["pathInfo"]).update({"outputDir": newOutDir})
-                    write_referral(batchConfig, Procedure)
-                    drMDCommand = build_drmd_command("GasWing", f"Config_Files/{Procedure['OperationName']}.yaml")
-                    Run_drMD(drMDCommand)
-                    newInDir= newOutDir+ "/00_collated_pdbs/"+ Procedure["simulationInfo"][-1]["stepName"]
-                    (batchConfig["pathInfo"]).update({"inputDir": newInDir})
-                    pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
-                    os.remove(f"{pdbDir}/trajectory.pdb")
-                    pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"]
-                combineDir= outDir+ f"/{Procedure_Name}"
-                combine_simulation(combineDir, batchConfig)
-                run_combined_report(combineDir, f"Config_Files/{Procedure['OperationName']}.yaml")
-                    
-
-
-
-            combine_method_report(p.join(newOutDir, "methods.md"), outDir, Procedure)
-            newInDir= newOutDir+ "/00_collated_pdbs/"+ Procedure["simulationInfo"][-1]["stepName"]
-            (batchConfig["pathInfo"]).update({"inputDir": newInDir})
-            pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
-            pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"]
-            
-
-        finalReportIndex = build_operation_report_index(str(outDir))
-        if finalReportIndex is not None:
-            print(f"\nCreated batch full report index: {finalReportIndex}")
-
-
+        run_operations(batchConfig, outDir)
     ## If the config file is the standard config file then run as normal
-    elif batchConfig.get('Operations') == None and batchConfig.get('simulationInfo') != None:
+    elif batchConfig.get('simulationInfo') != None:
+        run_single_config(batchConfig, batchConfigYaml, outDir)
 
-        ## assume if boxGeomtry and size are not specified then vacuum simulations are to be ran
-        if (batchConfig['miscInfo']).get('boxGeometry') == None and (batchConfig['miscInfo']).get('boxSize') == None:
-            drMDCommand = build_drmd_command("GasWing", batchConfigYaml)
-            Run_drMD(drMDCommand)
+    print("\n")
 
-        else:
-            drMDCommand = build_drmd_command("SolutionWing", batchConfigYaml)
-            Run_drMD(drMDCommand)
-            
-    
-    print("\n")          
 
+######################################################################################################
+def load_batch_config(batchConfigYaml: FilePath) -> dict:
+    '''
+    Reads the batch config file, exiting with a message if it cannot be read or is not a YAML mapping
+
+    Args:
+        batchConfigYaml (FilePath): Path to the batch config YAML file
+    Returns:
+        batchConfig (dict): the batch config
+    '''
+    try:
+        batchConfig: dict = read_input_yaml(batchConfigYaml)
+    except (FileNotFoundError, yaml.YAMLError, KeyError, TypeError, ValueError) as e:
+        print(f"-->{' '*4}Could not read config file {batchConfigYaml}: {e}")
+        sys.exit(1)
+    ## read_input_yaml returns None for an empty file
+    if not isinstance(batchConfig, dict):
+        print(f"-->{' '*4}Config file {batchConfigYaml} is empty or is not a YAML mapping.")
+        sys.exit(1)
+    return batchConfig
+
+######################################################################################################
+def run_single_config(batchConfig: dict, batchConfigYaml: FilePath, outDir: str) -> None:
+    '''
+    Runs a standard (single operation) config file in the GasWing or SolutionWing, then writes the portable report
+
+    Args:
+        batchConfig (dict): the config
+        batchConfigYaml (FilePath): path to the config file, passed on to drMD
+        outDir (str): output directory
+    Returns:
+        Nothing
+    '''
+    ## assume if boxGeometry and size are not specified then vacuum simulations are to be ran
+    if (batchConfig['miscInfo']).get('boxGeometry') == None and (batchConfig['miscInfo']).get('boxSize') == None:
+        drMDCommand = build_drmd_command("GasWing", batchConfigYaml)
+        Run_drMD(drMDCommand)
+    else:
+        drMDCommand = build_drmd_command("SolutionWing", batchConfigYaml)
+        Run_drMD(drMDCommand)
+
+    write_portable_report(outDir)
+
+######################################################################################################
+def setup_operations_run(outDir: str) -> None:
+    '''
+    Removes any old combined methods report and creates the Config_Files directory (in the working directory)
+
+    Args:
+        outDir (str): batch output directory
+    Returns:
+        Nothing
+    '''
+    combinedReport= p.join(outDir, "Full_Methods_Report.md")
+    try:
+        os.remove(combinedReport)
+    except FileNotFoundError:
+        pass
+
+    ## creates a new file for the new config files
+    try:
+        os.makedirs("Config_Files")
+    except FileExistsError:
+        print("Directory Config_Files already exists.")
+    except PermissionError:
+        print("Permission denied: Unable to create Config_Files.")
+    except Exception as e:
+        print(f"An error occurred: {e}")
+
+######################################################################################################
+def run_operations(batchConfig: dict, outDir: str) -> None:
+    '''
+    Runs each "Operation" in turn, each one starting from the collated outputs of the one before,
+    stopping at the first operation that does not complete, then writes the portable report
+
+    Args:
+        batchConfig (dict): batch config; its pathInfo is updated as the operations run
+        outDir (str): batch output directory
+    Returns:
+        Nothing
+    '''
+    validate_operations(batchConfig['Operations'])
+    setup_operations_run(outDir)
+
+    operationOrder: list = []
+    for Procedure in batchConfig['Operations']:
+        operationOrder.append(Procedure['OperationName'])
+        if not run_operation(batchConfig, Procedure, outDir):
+            break
+
+    write_portable_report(outDir, operationOrder)
+
+######################################################################################################
+def validate_operations(Operations: list) -> None:
+    '''
+    Completes every operation's type (and standard simulationInfo) and checks it before any operation runs,
+    so a mistake in a later operation is reported straight away rather than after the earlier ones have run
+
+    Args:
+        Operations (list): the batch config's Operations
+    Returns:
+        Nothing
+    Raises:
+        KeyError / ValueError: if an operation has no type, an unknown type, or an unreadable VacuumCM duration
+    '''
+    for Procedure in Operations:
+        complete_procedure(Procedure)
+        if Procedure["type"] == "VacuumCM":
+            ## checks the duration and warns about very long chunk chains
+            split_cm_duration(Procedure["simulationInfo"][-1]["duration"], Procedure["OperationName"])
+
+######################################################################################################
+def run_operation(batchConfig: dict, Procedure: dict, outDir: str) -> bool:
+    '''
+    Runs one operation in the wing for its type, then points inputDir at its collated outputs
+
+    Args:
+        batchConfig (dict): batch config; its pathInfo is updated for this operation
+        Procedure (dict): the operation (completed with its type and simulationInfo here)
+        outDir (str): batch output directory
+    Returns:
+        bool: True if the operation completed and the next operation can run
+    '''
+    ## to run multiple drMD simulations one after the other, pdb files needed to be collated through aftercare
+    ## trajectory.pdb (the DCD topology) is never an input structure, so list_pdb_files skips it
+    pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
+    list_pdb_files(pdbDir)
+
+    ##sets up a new outDir for each operation
+    newOutDir= outDir+ f"/{Procedure['OperationName']}"
+    (batchConfig["pathInfo"]).update({"outputDir": newOutDir} )
+
+    complete_procedure(Procedure)
+
+    ## Handles the different system types (solution phase, gas phase and ESI simulations)
+    if Procedure["type"] == "Solution":
+        refer_to_wing("SolutionWing", batchConfig, Procedure)
+    elif Procedure["type"] == "Vacuum":
+        pdbDir= run_vacuum_operation(batchConfig, Procedure, outDir, pdbDir)
+    elif Procedure["type"] == "ESI":
+        result= run_esi_operation(batchConfig, Procedure, outDir, pdbDir, newOutDir)
+        if result is None:
+            return False
+        pdbDir, newOutDir= result
+    elif Procedure["type"] == "VacuumCM":
+        result= run_vacuum_cm_operation(batchConfig, Procedure, outDir, pdbDir, newOutDir)
+        if result is None:
+            return False
+        pdbDir, newOutDir= result
+    else:
+        raise ValueError(f"Operation {Procedure['OperationName']} has unknown type '{Procedure['type']}': use one of {', '.join(OPERATION_TYPES)}")
+
+    return finish_operation(batchConfig, Procedure, outDir, pdbDir, newOutDir)
+
+######################################################################################################
+def complete_procedure(Procedure: dict) -> None:
+    '''
+    Fills in an operation's type and, for standard operations, its simulationInfo (in place)
+
+    Args:
+        Procedure (dict): the operation
+    Returns:
+        Nothing
+    Raises:
+        KeyError: if no type was given or could be worked out
+        ValueError: if the type is not one of OPERATION_TYPES
+    '''
+    ## accept "Type" as well as "type"
+    if Procedure.get("type") is None and Procedure.get("Type") is not None:
+        Procedure["type"] = Procedure.pop("Type")
+
+    ## handles "condensed" config files that use standard operations configs found in "StandardOpperations"
+    ## (ESI operations get their simulationInfo from drESI for each cycle)
+    if Procedure.get('simulationInfo') == None and Procedure.get("type") != "ESI":
+        simulationInfo= drManual.standardOperation(Procedure['OperationName'])
+        if simulationInfo != None:
+            Procedure.update( {'simulationInfo': simulationInfo['simulationInfo']})
+        ## only derive the type from the name if the user did not give one
+        if Procedure.get("type") is None:
+            Procedure.update({'type': drManual.getSimulationType(Procedure['OperationName'])})
+
+    ## fail with a clear message if no type was given or derived
+    if Procedure.get("type") is None:
+        raise KeyError(f"Operation {Procedure['OperationName']} has no 'type': use one of {', '.join(OPERATION_TYPES)}")
+
+    ## accept any capitalisation of a known type, and reject anything else
+    knownTypes: dict = {opType.lower(): opType for opType in OPERATION_TYPES}
+    opType= knownTypes.get(str(Procedure["type"]).strip().lower())
+    if opType is None:
+        raise ValueError(f"Operation {Procedure['OperationName']} has unknown type '{Procedure['type']}': use one of {', '.join(OPERATION_TYPES)}")
+    Procedure["type"]= opType
+
+######################################################################################################
+def refer_to_wing(wingName: str, batchConfig: dict, Procedure: dict) -> None:
+    '''
+    Writes Config_Files/<OperationName>.yaml for the operation and runs it in a drMD wing
+
+    Args:
+        wingName (str): drMD module directory, e.g. "GasWing"
+        batchConfig (dict): batch config (pathInfo, hardwareInfo, miscInfo ...)
+        Procedure (dict): the operation
+    Returns:
+        Nothing
+    '''
+    write_referral(batchConfig, Procedure)
+    drMDCommand = build_drmd_command(wingName, f"Config_Files/{Procedure['OperationName']}.yaml")
+    Run_drMD(drMDCommand)
+
+######################################################################################################
+def finish_operation(batchConfig: dict, Procedure: dict, outDir: str, pdbDir: str, newOutDir: str) -> bool:
+    '''
+    Adds the operation's methods to the combined methods report and makes its collated outputs
+    (and ligand parameters) the input of the next operation
+
+    Args:
+        batchConfig (dict): batch config; its inputDir is updated
+        Procedure (dict): the operation that has just run
+        outDir (str): batch output directory
+        pdbDir (str): input directory the operation's last run started from
+        newOutDir (str): output directory of the operation's last run
+    Returns:
+        bool: True if the collated outputs exist, so the next operation can run
+    '''
+    if Procedure["type"] == "ESI":
+        ## every ESI cycle writes its own methods.md: add them all, in cycle order
+        for cycleDir in esi_cycle_dirs(p.join(outDir, Procedure["OperationName"])):
+            cycleName= f"{Procedure['OperationName']} ({p.basename(cycleDir)})"
+            combine_method_report(p.join(cycleDir, "methods.md"), outDir, dict(Procedure, OperationName= cycleName))
+    else:
+        combine_method_report(p.join(newOutDir, "methods.md"), outDir, Procedure)
+    newInDir= newOutDir+ "/00_collated_pdbs/"+ Procedure["simulationInfo"][-1]["stepName"]
+    (batchConfig["pathInfo"]).update({"inputDir": newInDir})
+    carry_over_ligand_params(pdbDir, newInDir, newOutDir)
+    if not p.isdir(newInDir):
+        print(f"\nNo output PDBs found at {newInDir}: {Procedure['OperationName']} did not complete, stopping here.")
+        return False
+    return True
+
+######################################################################################################
+def run_vacuum_operation(batchConfig: dict, Procedure: dict, outDir: str, pdbDir: str) -> str:
+    '''
+    Runs a Vacuum operation in the GasWing on working copies of its inputs with the solvent removed
+
+    Args:
+        batchConfig (dict): batch config; its inputDir is pointed at the working copies
+        Procedure (dict): the operation
+        outDir (str): batch output directory
+        pdbDir (str): the operation's input directory
+    Returns:
+        workDir (str): directory of the working copies the operation was run on
+    '''
+    ## work on copies, so the user's inputs / the previous operation's outputs are never modified
+    workDir= p.join(outDir, OPERATION_INPUTS_DIRNAME, Procedure["OperationName"])
+    pdbFiles= make_working_inputs(pdbDir, workDir)
+    (batchConfig["pathInfo"]).update({"inputDir": workDir})
+    ## removes water from the (copied) PDB files
+    for PDB in pdbFiles:
+        waterCount= Count_Water(PDB)
+        if waterCount !=0:
+            Remove_Solvent(PDB)
+    refer_to_wing("GasWing", batchConfig, Procedure)
+    return workDir
+
+######################################################################################################
+def run_vacuum_cm_operation(batchConfig: dict, Procedure: dict, outDir: str,
+                            pdbDir: str, newOutDir: str) -> Optional[Tuple[str, str]]:
+    '''
+    Runs a VacuumCM operation in the GasWing as a chain of chunks (EM then up to 20 ps of NVT),
+    each started from the previous chunk, then combines the chunks and writes their combined report
+
+    Args:
+        batchConfig (dict): batch config; its pathInfo is updated for each chunk
+        Procedure (dict): the operation; its simulationInfo is replaced by each chunk's steps
+        outDir (str): batch output directory
+        pdbDir (str): the operation's input directory
+        newOutDir (str): the operation's output directory
+    Returns:
+        (pdbDir, newOutDir) of the last chunk, or None if a chunk did not complete
+    '''
+    Procedure_Name= Procedure["OperationName"]
+    ## each chunk is an energy minimisation followed by (up to) 20 ps of NVT, started from the previous chunk
+    chunkDurations= split_cm_duration(Procedure["simulationInfo"][-1]["duration"], Procedure_Name, quiet= True)
+    emStep, nvtStep= build_cm_chunk_steps(Procedure["simulationInfo"], Procedure_Name)
+    for I, chunkDuration in enumerate(chunkDurations):
+        Procedure["simulationInfo"]= [copy.deepcopy(emStep), dict(copy.deepcopy(nvtStep), duration= chunkDuration)]
+        newOutDir= outDir+ f"/{Procedure_Name}/CM_{I+1}"
+        (batchConfig["pathInfo"]).update({"outputDir": newOutDir})
+        refer_to_wing("GasWing", batchConfig, Procedure)
+        newInDir= newOutDir+ "/00_collated_pdbs/"+ Procedure["simulationInfo"][-1]["stepName"]
+        if not p.isdir(newInDir):
+            print(f"\nNo output PDBs found at {newInDir}: {Procedure_Name} chunk CM_{I+1} did not complete, stopping here.")
+            return None
+        (batchConfig["pathInfo"]).update({"inputDir": newInDir})
+        carry_over_ligand_params(pdbDir, newInDir, newOutDir)
+        pdbDir= newInDir
+    combineDir= outDir+ f"/{Procedure_Name}"
+    combine_simulation(combineDir, batchConfig, stepName= nvtStep["stepName"])
+    run_combined_report(combineDir, f"Config_Files/{Procedure['OperationName']}.yaml")
+    return pdbDir, newOutDir
+
+######################################################################################################
+def esi_settings(batchConfig: dict, Procedure: dict) -> dict:
+    '''
+    Checks and fills in an ESI operation's mode (default Positive) and cutoff (default 100 Angstroms)
+    and finds the charge and forcefield in the active miscInfo
+
+    Args:
+        batchConfig (dict): batch config
+        Procedure (dict): the ESI operation; its mode and cutoff are stored in it
+    Returns:
+        dict: mode, charge, forcefield, cutoff and maxESIIter
+    Raises:
+        ValueError: if the mode is not Positive or Negative
+        KeyError: if no charge is given in miscInfo
+    '''
+    ## default to positive mode, and store it so write_referral passes it on in ESIInfo
+    mode= Procedure.get("mode", "Positive")
+    if mode not in ("Positive", "Negative"):
+        raise ValueError(f"ESI mode must be 'Positive' or 'Negative', not '{mode}'")
+    Procedure["mode"]= mode
+
+    ## the operation's own miscInfo replaces the top-level one (as in write_referral)
+    activeMiscInfo: dict = Procedure.get("miscInfo") or batchConfig.get("miscInfo") or {}
+    charge= activeMiscInfo.get("charge")
+    if charge is None:
+        raise KeyError(f"ESI operation {Procedure['OperationName']} needs 'charge' in miscInfo "
+                       "to work out how many ions to add to the droplet")
+
+    maxESIIter= Procedure.get("maxESIIter")
+
+    ## if no cutoff is specified, use the default of 100 Angstroms (10 nm)
+    if  Procedure.get('cutoff') == None:
+        cutoff= 100
+        Procedure.update({'cutoff': cutoff})
+    else:
+        cutoff= Procedure['cutoff']
+
+    return {"mode": mode, "charge": charge, "forcefield": activeMiscInfo.get("forcefield"),
+            "cutoff": cutoff, "maxESIIter": maxESIIter}
+
+######################################################################################################
+def run_esi_operation(batchConfig: dict, Procedure: dict, outDir: str,
+                      pdbDir: str, newOutDir: str) -> Optional[Tuple[str, str]]:
+    '''
+    Runs an ESI operation as ESI_<n> cycles in the ESIWing (the first builds the droplet, later ones
+    remove the waters beyond the cutoff) until no water is left, then combines the cycles
+
+    Args:
+        batchConfig (dict): batch config; its pathInfo is updated for each cycle
+        Procedure (dict): the ESI operation; OperationName is set to <operation>_ESI_<n> during each cycle and restored afterwards
+        outDir (str): batch output directory
+        pdbDir (str): the operation's input directory
+        newOutDir (str): the operation's output directory
+    Returns:
+        (pdbDir, newOutDir) of the last cycle, or None if a cycle did not complete
+    '''
+    settings: dict = esi_settings(batchConfig, Procedure)
+    ESI_Count= 0
+    Procedure_Name= Procedure["OperationName"]
+
+    ## number of water molecules left (largest over all PDBs) after the last cycle
+    waterCount= 0
+    previousWaterCount= None
+    operationFailed= False
+
+    ## the first cycle always runs (it builds the droplet), later cycles run while there is still water
+    while ESI_Count == 0 or waterCount >=1:
+        ESI_Count +=1
+        pdbDir, newOutDir= run_esi_cycle(batchConfig, Procedure, outDir, Procedure_Name, ESI_Count, waterCount, settings)
+
+        ## input directory is the directory that contains the outputs from the previous simulation
+        newInDir= newOutDir+ "/00_collated_pdbs/"+ Procedure["simulationInfo"][-1]["stepName"]
+        if not p.isdir(newInDir):
+            print(f"\nNo output PDBs found at {newInDir}: {Procedure_Name} cycle ESI_{ESI_Count} did not complete, stopping here.")
+            operationFailed= True
+            break
+        (batchConfig["pathInfo"]).update({"inputDir": newInDir})
+        carry_over_ligand_params(pdbDir, newInDir, newOutDir)
+        pdbDir= newInDir
+        pdbFiles = list_pdb_files(pdbDir)
+
+        ## counts how much water is left: the largest number of water molecules in any of the pdb files
+        waterCount= max((Count_Water(PDB) for PDB in pdbFiles), default=0)
+        print(f"\n-->{' '*4}{Procedure_Name} cycle ESI_{ESI_Count}: {waterCount} water molecules left")
+
+        if esi_cycles_should_stop(Procedure_Name, ESI_Count, settings["maxESIIter"], waterCount, previousWaterCount):
+            break
+        previousWaterCount= waterCount
+    ## restore the user's operation name for the combined methods report
+    Procedure["OperationName"]= Procedure_Name
+    if operationFailed:
+        return None
+    combine_simulation_ESI(outDir+ f"/{Procedure_Name}", batchConfig)
+    return pdbDir, newOutDir
+
+######################################################################################################
+def run_esi_cycle(batchConfig: dict, Procedure: dict, outDir: str, Procedure_Name: str,
+                  ESI_Count: int, waterCount: int, settings: dict) -> Tuple[str, str]:
+    '''
+    Runs one ESI_<n> cycle: prepares working copies of the cycle's inputs (droplet or water stripping)
+    and runs them in the ESIWing as Config_Files/<operation>_ESI_<n>.yaml
+
+    Args:
+        batchConfig (dict): batch config; its pathInfo is pointed at this cycle's working inputs and output directory
+        Procedure (dict): the ESI operation; its simulationInfo and OperationName are set for this cycle
+        outDir (str): batch output directory
+        Procedure_Name (str): the user's name for the operation
+        ESI_Count (int): cycle number
+        waterCount (int): water molecules left after the previous cycle
+        settings (dict): from esi_settings
+    Returns:
+        (workDir, newOutDir): this cycle's input and output directories
+    '''
+    ## sets up an incremented ESI simulation
+    simulationInfo= drESI.ESIOperation(ESI_Count, waterCount)
+    Procedure.update( {'simulationInfo': simulationInfo['simulationInfo']})
+
+    ## work on copies of this cycle's inputs, so the user's inputs and the
+    ## previous cycle's / operation's collated outputs are never modified
+    pdbDir: DirectoryPath = batchConfig["pathInfo"]["inputDir"]
+    workDir= p.join(outDir, OPERATION_INPUTS_DIRNAME, Procedure_Name, f"ESI_{ESI_Count}")
+    pdbFiles= make_working_inputs(pdbDir, workDir)
+    (batchConfig["pathInfo"]).update({"inputDir": workDir})
+    newOutDir= outDir+ f"/{Procedure_Name}/ESI_{ESI_Count}"
+    (batchConfig["pathInfo"]).update({"outputDir": newOutDir})
+
+    ## builds the droplet (first cycle) or removes all waters outside the cutoff distance (later cycles)
+    ## PDBs already named for this cycle (e.g. <name>_ESI_<n>.pdb, but not ESI_<n>0) are run as they are
+    ## and the other working copies are dropped; this only ever deletes files in workDir
+    cyclePattern= re.compile(rf"ESI_{ESI_Count}(?!\d)")
+    cyclePdbs= [PDBs for PDBs in pdbFiles if cyclePattern.search(p.basename(PDBs))]
+    if cyclePdbs:
+        for PDBs in pdbFiles:
+            if PDBs not in cyclePdbs and p.dirname(p.abspath(PDBs)) == p.abspath(workDir):
+                os.remove(PDBs)
+    else:
+        for PDBs in pdbFiles:
+            drESI.ESI_Handler(settings["cutoff"], PDBs, ESI_Count, settings["mode"], settings["charge"], settings["forcefield"],
+                              ligandCharge= total_ligand_charge(batchConfig))
+    ## the config is Config_Files/<operation>_ESI_<n>.yaml, so a second ESI operation does not overwrite the first one's
+    Procedure.update({'OperationName': f'{Procedure_Name}_ESI_{ESI_Count}'})
+
+    ## run the simulation with the new pdb file
+    ## write_referral names the config after OperationName (<operation>_ESI_<n>), so run that file
+    refer_to_wing("ESIWing", batchConfig, Procedure)
+    return workDir, newOutDir
+
+######################################################################################################
+def esi_cycles_should_stop(Procedure_Name: str, ESI_Count: int, maxESIIter: Optional[int],
+                           waterCount: int, previousWaterCount: Optional[int]) -> bool:
+    '''
+    Decides whether to stop the ESI cycles early: when maxESIIter cycles have run or,
+    without maxESIIter, when a cycle removed no water (rather than looping forever)
+
+    Returns:
+        bool: True to stop
+    '''
+    ## if a maximum iteration has been specified, stop the simulations when reached
+    if maxESIIter != None and ESI_Count >= maxESIIter:
+        return True
+    ## without maxESIIter, stop if a cycle removed no water, rather than looping forever
+    if maxESIIter == None and waterCount >= 1 and previousWaterCount != None and waterCount >= previousWaterCount:
+        print(f"\n-->{' '*4}{Procedure_Name}: cycle ESI_{ESI_Count} removed no water "
+              f"({previousWaterCount} -> {waterCount} water molecules), stopping the ESI cycles here. "
+              "Set a larger 'cutoff' or 'maxESIIter' in this operation to change this.")
+        return True
+    return False
+
+######################################################################################################
+LIGAND_PARAM_EXTS = (".mol2", ".frcmod", ".lib", ".prepi", ".prep")
+
+def carry_over_ligand_params(oldInDir: str, newInDir: str, opOutDir: Optional[str] = None) -> None:
+    '''
+    Copies ligand / non-canonical residue parameter files (mol2, frcmod, lib, prepi)
+    into the next operation's input directory, so drPrep can find them there.
+
+    Sources (in order, existing files in newInDir are never overwritten):
+        - the previous input directory
+        - any 01_ligand_parameters directory generated by the previous operation
+
+    Args:
+        oldInDir: input directory of the operation that has just run
+        newInDir: input directory for the next operation (00_collated_pdbs/<stepName>)
+        opOutDir: output directory of the operation that has just run
+    Returns:
+        Nothing
+    '''
+    if not p.isdir(newInDir):
+        return
+
+    sourceDirs = [oldInDir]
+    if opOutDir is not None:
+        sourceDirs += [p.join(opOutDir, "01_ligand_parameters"),
+                       p.join(p.dirname(opOutDir), "01_ligand_parameters")]
+
+    for srcDir in sourceDirs:
+        if srcDir is None or not p.isdir(srcDir) or p.abspath(srcDir) == p.abspath(newInDir):
+            continue
+        for fileName in os.listdir(srcDir):
+            if p.splitext(fileName)[1].lower() not in LIGAND_PARAM_EXTS:
+                continue
+            dest = p.join(newInDir, fileName)
+            if not p.exists(dest):
+                copy2(p.join(srcDir, fileName), dest)
+
+######################################################################################################
+## working copies of the inputs of operations that modify PDBs (Vacuum, ESI) go in <outputDir>/00_operation_inputs/<OperationName>
+## NOTE: kept outside the drMD output dir of the operation, where the wings would treat it as a run directory
+OPERATION_INPUTS_DIRNAME = "00_operation_inputs"
+
+def list_pdb_files(pdbDir: str) -> list:
+    '''
+    Lists the input PDB files in a directory, skipping trajectory.pdb (the DCD topology written by drMD)
+
+    Args:
+        pdbDir: directory to look in
+    Returns:
+        pdbFiles: full paths of the PDB files
+    '''
+    return [p.join(pdbDir, pdbFile) for pdbFile in sorted(os.listdir(pdbDir))
+            if p.splitext(pdbFile)[1] == ".pdb" and pdbFile != "trajectory.pdb"]
+
+def total_ligand_charge(batchConfig: dict) -> int:
+    """Sum of the charges given in ligandInfo (0 if there are no ligands or charges)."""
+    total= 0
+    for ligand in batchConfig.get("ligandInfo") or []:
+        if ligand.get("charge") is not None:
+            total += int(ligand["charge"])
+    return total
+
+def esi_cycle_dirs(operationDir: str) -> list:
+    '''
+    Lists the ESI_<n> cycle directories of an ESI operation, in numeric order (ESI_2 before ESI_10)
+
+    Args:
+        operationDir (str): the ESI operation's output directory
+    Returns:
+        list: full paths of the cycle directories (empty if operationDir does not exist)
+    '''
+    if not p.isdir(operationDir):
+        return []
+    names = [d for d in os.listdir(operationDir) if re.fullmatch(r"ESI_\d+", d) and p.isdir(p.join(operationDir, d))]
+    return [p.join(operationDir, d) for d in sorted(names, key=natural_sort_key)]
+
+def natural_sort_key(name: str) -> list:
+    '''
+    Sort key that orders numbers numerically, so CM_2 comes before CM_10
+    '''
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name)]
+
+def make_working_inputs(srcDir: str, workDir: str) -> list:
+    '''
+    Copies the input PDBs (not trajectory.pdb) and any ligand parameter files from srcDir into workDir,
+    so that an operation can modify the copies without touching the user's inputs or a previous operation's outputs.
+    Any old workDir (e.g. from an earlier run) is replaced.
+
+    Args:
+        srcDir: directory with the input PDB files
+        workDir: working directory to create
+    Returns:
+        pdbFiles: full paths of the copied PDB files
+    '''
+    if p.abspath(srcDir) == p.abspath(workDir):
+        return list_pdb_files(workDir)
+    if p.isdir(workDir):
+        rmtree(workDir)
+    os.makedirs(workDir)
+    for pdbFile in list_pdb_files(srcDir):
+        copy2(pdbFile, workDir)
+    carry_over_ligand_params(srcDir, workDir)
+    return list_pdb_files(workDir)
+
+######################################################################################################
+## duration units accepted by split_cm_duration, in ps
+DURATION_UNITS_PS = {"fs": 1e-3, "ps": 1.0, "ns": 1e3, "us": 1e6, "µs": 1e6, "μs": 1e6}
+
+def parse_duration_ps(duration, operationName: str = "", quiet: bool = False) -> float:
+    '''
+    Converts a duration such as "50 ps", "0.5ns", "20000 fs", "1 us" (or a bare number, read as ps) to ps
+    '''
+    if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+        if not quiet:
+            print(f"-->{' '*4}{operationName}: duration {duration} has no unit, reading it as ps")
+        return float(duration)
+    match = re.fullmatch(r"\s*([0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)\s*([A-Za-zµμ]*)\s*", str(duration))
+    if match is None:
+        raise ValueError(f"{operationName}: cannot read duration '{duration}', use e.g. '100 ps' or '1 ns'")
+    value, unit = match.groups()
+    if unit == "":
+        if not quiet:
+            print(f"-->{' '*4}{operationName}: duration {duration} has no unit, reading it as ps")
+        return float(value)
+    unitPs = DURATION_UNITS_PS.get(unit) or DURATION_UNITS_PS.get(unit.lower())
+    if unitPs is None:
+        raise ValueError(f"{operationName}: unknown duration unit '{unit}' in '{duration}', use fs, ps, ns or us")
+    return float(value) * unitPs
+
+def build_cm_chunk_steps(simulationInfo: list, operationName: str = "") -> Tuple[dict, dict]:
+    '''
+    Builds the two steps run in every VacuumCM chunk: an energy minimisation then an NVT step.
+    The EM step is the operation's first EM step (or a default one), the NVT step is the operation's
+    last step, run as NVT. Any other steps in the operation are not run.
+    '''
+    lastStep: dict = copy.deepcopy(simulationInfo[-1])
+    if str(lastStep.get("simulationType", "NVT")).upper() != "NVT":
+        print(f"\n{operationName}: VacuumCM runs its last step ({lastStep['stepName']}) as NVT, not {lastStep.get('simulationType')}")
+        lastStep["simulationType"]= "NVT"
+    emSteps = [step for step in simulationInfo[:-1] if str(step.get("simulationType", "")).upper() == "EM"]
+    if emSteps:
+        emStep: dict = copy.deepcopy(emSteps[0])
+    else:
+        temperature = lastStep.get("temperature", (lastStep.get("temperatureRange") or [300])[0])
+        emStep = {"stepName": "01_energy_minimisation", "simulationType": "EM",
+                  "temperature": temperature, "maxIterations": -1}
+    skipped = [step["stepName"] for step in simulationInfo[:-1] if not (emSteps and step is emSteps[0])]
+    if skipped:
+        print(f"\n{operationName}: VacuumCM chunks only run {emStep['stepName']} and {lastStep['stepName']}; not running {', '.join(skipped)}")
+    if emStep["stepName"] == lastStep["stepName"]:
+        raise ValueError(f"{operationName}: the EM step and the last step must have different stepNames")
+    return emStep, lastStep
+
+######################################################################################################
+def split_cm_duration(duration, operationName: str = "", chunkPs: int = 20, quiet: bool = False) -> list:
+    '''
+    Splits a VacuumCM duration into chunks of chunkPs, the last chunk being the remainder,
+    e.g. "50 ps" -> ["20 ps", "20 ps", "10 ps"]. Durations are written as integers, as drMD expects.
+    Warns when there are more than CM_CHUNK_WARNING_LIMIT chunks; quiet=True skips the messages
+    (validate_operations has already printed them).
+    '''
+    totalFs = int(round(parse_duration_ps(duration, operationName, quiet) * 1000))
+    if totalFs <= 0:
+        raise ValueError(f"{operationName}: the last step's duration ('{duration}') must be greater than 0 for a VacuumCM operation")
+    chunkFs = chunkPs * 1000
+    nChunks = math.ceil(totalFs / chunkFs)
+    lastFs = totalFs - (nChunks - 1) * chunkFs
+    lastChunk = f"{lastFs // 1000} ps" if lastFs % 1000 == 0 else f"{lastFs} fs"
+    if nChunks > CM_CHUNK_WARNING_LIMIT and not quiet:
+        print(f"\n-->{' '*4}WARNING: {operationName}: a VacuumCM duration of {duration} runs as {nChunks} chunks of {chunkPs} ps, "
+              f"each a separate drMD run with its own energy minimisation. This will take much longer than one "
+              f"Vacuum operation; check the duration is what you meant.")
+    return [f"{chunkPs} ps"] * (nChunks - 1) + [lastChunk]
+
+######################################################################################################
+def write_portable_report(outDir: str, operationOrder: Optional[list] = None) -> None:
+    """
+    Adds any reports not yet collected (e.g. combined VacuumCM reports) to the portable report
+    and writes its index page.
+
+    Args:
+        outDir (str): The batch output directory
+        operationOrder (list | None): Operation names in the order they were run
+    """
+    try:
+        indexPath = build_operation_report_index(str(outDir), operationOrder)
+    except (OSError, ValueError) as e:
+        print(f"\nCould not build the portable report: {e}")
+        return
+    if indexPath is None:
+        print("\nNo HTML reports were produced, so no portable report was written.")
+        return
+    print(f"\nPortable report: {p.join(p.abspath(outDir), BUNDLE_DIRNAME)}")
+    print("    Open index.html in a browser. Copy or zip this whole folder to share it.")
 
 ######################################################################################################
 def build_drmd_command(module_name: str, config_path: str) -> list[str]:
@@ -295,7 +774,7 @@ def write_referral(Equipment: dict, Procedure: dict) -> None:
 
     Args:
         Equipment: this contains pathInfo and Hardware Info that should stay constant (anything before the operations)
-        Procedure: this contains simulation info and restiants that should change between operations
+        Procedure: this contains simulation info and restraints that should change between operations
     Returns:
         Nothing
     '''
@@ -335,9 +814,13 @@ def write_referral(Equipment: dict, Procedure: dict) -> None:
     if Equipment.get("ligandInfo") != None:
         Referral.update({"ligandInfo": Equipment["ligandInfo"]})
 
-    ## if there are restaints to be added
-    if Equipment.get("equilibriationRestraints") != None:
-        Referral.update({"equilibriationRestraints": Procedure["equilibriationRestraints"]})
+    ## if there are restraints to be added
+    ## (the operation's own restraints take priority over top-level ones)
+    restraints = Procedure.get("equilibriationRestraints")
+    if restraints is None:
+        restraints = Equipment.get("equilibriationRestraints")
+    if restraints is not None:
+        Referral.update({"equilibriationRestraints": restraints})
     Procedure_Name= Procedure["OperationName"]
     
     if Procedure.get("mode") != None and Procedure.get("cutoff") != None:
@@ -359,7 +842,7 @@ def get_config_input_arg() -> FilePath:
     """
     # create an argpass parser, read config file,
     parser = argpass.ArgumentParser()
-    parser.add_argument(f"--config")
+    parser.add_argument("--config")
     args = parser.parse_args()
 
     configFile: FilePath = args.config
@@ -372,7 +855,7 @@ def read_input_yaml(configFile: FilePath) -> dict:
     Reads YAML file into a dict
 
     Args:
-    - configFile (str): Path to the YAML configuration file.
+        configFile (FilePath): Path to the YAML configuration file.
 
     Returns:
     - config (dict): Parsed YAML content as a dictionary.
@@ -423,7 +906,7 @@ def read_config(configYaml: str) -> dict:
     except FileNotFoundError:
         raise FileNotFoundError(f"config file {configYaml} not found")
     except yaml.YAMLError as exc:
-        raise yaml.YAMLError(f"Error parsing YAML file:", exc)
+        raise yaml.YAMLError("Error parsing YAML file:", exc)
 
     return config
 ######################################################################################################
@@ -435,15 +918,20 @@ def Count_Water(PDBfileName: str) -> int:
         PDBfileName (str): file path to pdbfile 
 
     Returns:
-        water_count(int): number of waters in the pdb file.
+        water_count(int): number of water molecules (residues, not atoms) in the pdb file.
     """
-    Water_Count=0
+    waterCount=0
+    previousResidue= None
     with open(PDBfileName, 'r') as PDB:
-        rows= PDB.readlines()
-        for line in rows:
-            if line.find('HOH') != -1 or line.find('WAT') != -1:
-                Water_Count +=1
-    return Water_Count
+        for line in PDB:
+            if not line.startswith(("ATOM", "HETATM")):
+                continue
+            ## a new residue starts whenever resName/chain/resSeq/iCode changes (as in drESI.strip_distant_waters)
+            residue= line[17:27]
+            if residue != previousResidue and line[17:21].strip().upper() in drESI.WATER_RES_NAMES:
+                waterCount +=1
+            previousResidue= residue
+    return waterCount
 ######################################################################################################
 def Remove_Solvent(PDBfile: str) -> None:
     """
@@ -454,14 +942,12 @@ def Remove_Solvent(PDBfile: str) -> None:
     """
     
     traj= pt.load(PDBfile)
-    stripped_traj = traj.strip(':HOH')
-    stripped_traj = traj.strip('@H')
-    ## if there are any Ions
-    if (traj.top.select(":Cl-")).any():
-        stripped_traj = traj.strip(':Cl-')
-    if (traj.top.select(":Na+")).any():
-        stripped_traj = traj.strip(':Na+')
-    pt.write_traj(f"{PDBfile}", stripped_traj, overwrite=True)
+    ## pytraj's Trajectory.strip() modifies traj in place, so strip each selection that is present, then write traj
+    ## (hydrogens are kept: the protein needs them)
+    for mask in [f":{resName}" for resName in sorted(drESI.WATER_RES_NAMES)] + [":Na+", ":Cl-"]:
+        if len(traj.top.select(mask)) > 0:
+            traj.strip(mask)
+    pt.write_traj(f"{PDBfile}", traj, overwrite=True)
 
 ######################################################################################################
 def Run_drMD(command, print_output= True,log_output=False, check=True, *args, **kwargs):
@@ -469,7 +955,12 @@ def Run_drMD(command, print_output= True,log_output=False, check=True, *args, **
     runs drMD as a command and prints the output 
 
     Args:
-        command(str): command to run drMD
+        command (str): command to run drMD (a string is split with shlex; a list is used as-is)
+        print_output (bool): Whether to echo the command's stdout/stderr in real time. Defaults to True.
+        log_output (bool): Whether to log the captured stdout/stderr after the command finishes. Defaults to False.
+        check (bool): Whether to raise an exception if the command exits with a non-zero return code. Defaults to True.
+        *args (tuple): Not used (passing them to subprocess.Popen is commented out).
+        **kwargs (dict): Not used (passing them to subprocess.Popen is commented out).
     """
     if isinstance(command, str):
         command_parts = shlex.split(command)
@@ -536,7 +1027,7 @@ def Run_drMD(command, print_output= True,log_output=False, check=True, *args, **
     # Check for any remaining output after the process has exited.
     # Without this, the last line of output may not be printed,
     # if output is buffered (very normal)
-    # and the process doesn't explictly flush upon exit
+    # and the process doesn't explicitly flush upon exit
     # (also very normal, and will definitely happen if the process crashes or gets KILLed).
     for stream in [process.stdout, process.stderr]:
         for line in stream.readlines():
@@ -582,26 +1073,25 @@ def Run_drMD(command, print_output= True,log_output=False, check=True, *args, **
     return process
 
 ######################################################################################################
-def ConfigChecker(Config: dict) -> dict:
 
 
-    return Config
-
-
-def combine_simulation(outDir: FilePath, batchConfig: dict = None) -> None:
+def combine_simulation(outDir: FilePath, batchConfig: dict, stepName: Optional[str] = None) -> None:
     """
     Combines the results of multiple simulations into a single output directory.
 
     Args:
         outDir (FilePath): The base output directory containing simulation subDirectories.
+        batchConfig (dict): The batch configuration dictionary; input PDB files are listed from batchConfig["pathInfo"]["inputDir"].
+        stepName (str | None): If given, only this step's outputs are combined from each chunk
+                               (VacuumCM chunks also contain an energy minimisation step)
     """
-    # Get all subDirectories in the output directory
-    subDirs = [d for d in os.listdir(outDir) if p.isdir(p.join(outDir, d)) and not d.startswith("00_")]
-    pdbDir= batchConfig["pathInfo"]["inputDir"] 
-    pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"] if pdbDir else [] 
+    # Get all subDirectories in the output directory, in numeric order (CM_2 before CM_10)
+    subDirs = sorted([d for d in os.listdir(outDir) if p.isdir(p.join(outDir, d)) and not d.startswith("00_")], key=natural_sort_key)
+    pdbDir= batchConfig["pathInfo"]["inputDir"]
+    pdbFiles = list_pdb_files(pdbDir) if pdbDir else []
     # Create a combined output directory
     for pdbFile in pdbFiles:
-        
+
         protDir= p.join(outDir, p.basename(pdbFile).removesuffix(".pdb"), "00_combined_simulation")
         os.makedirs(protDir, exist_ok=True)
         trajectoryFiles = []
@@ -614,11 +1104,13 @@ def combine_simulation(outDir: FilePath, batchConfig: dict = None) -> None:
             for subDir in subDirs:
                 subDirPath = p.join(outDir, subDir)
                 for root, dirs, files in os.walk(subDirPath):
-                    for file in files:
+                    ## walk step directories and files in numeric order too
+                    dirs.sort(key=natural_sort_key)
+                    for file in sorted(files, key=natural_sort_key):
+                        if stepName is not None and stepName not in p.relpath(root, subDirPath).split(os.sep):
+                            continue
                         if root.find(p.basename(pdbFile).removesuffix(".pdb")) != -1 and root.find("CM_") != -1:
                             sourceFile = p.join(root, file)
-                            relativePath = p.relpath(sourceFile, subDirPath)
-                            targetFile = p.join(protDir, relativePath)
                             if file.endswith("trajectory.pdb"):
                                 copyfile(sourceFile,   p.join(protDir, "trajectory.pdb"))
                             elif file.endswith(".dcd"):
@@ -646,101 +1138,106 @@ def combine_simulation(outDir: FilePath, batchConfig: dict = None) -> None:
         traj= pt.iterload(trajectoryFiles, top= p.join(protDir, "trajectory.pdb"))
         traj.save(p.join(protDir, "trajectory.dcd"), overwrite=True)
 
-def combine_simulation_ESI(outDir: FilePath, batchConfig: dict = None) -> None:
+def combine_simulation_ESI(outDir: FilePath, batchConfig: dict) -> None:
     """
-    Combines the results of multiple simulations into a single output directory.
+    Combines the ESI_<n> cycles of one ESI operation, in cycle order, into
+    <outDir>/<protein>/00_combined_simulation (trajectory.pdb, trajectory.dcd, vitals_report.csv).
+    Later cycles have fewer atoms (waters removed); their missing atoms are written at 999 Å.
+    NOTE: atoms are matched by position in the file, so only atoms before the first removed water
+    (i.e. the protein) are guaranteed to be the same atom in every frame.
 
     Args:
-        outDir (FilePath): The base output directory containing simulation subDirectories.
+        outDir (FilePath): The output directory of the ESI operation (contains ESI_1, ESI_2, ...).
+        batchConfig (dict): Config whose inputDir holds the PDBs of the last cycle (gives the protein names).
     """
-    # Get all subDirectories in the output directory
-    subDirs = [d for d in os.listdir(outDir) if p.isdir(p.join(outDir, d)) and not d.startswith("00_")]
-    pdbDir= batchConfig["pathInfo"]["inputDir"] 
-    pdbFiles = [p.join(pdbDir, pdbFile) for pdbFile in os.listdir(pdbDir) if p.splitext(pdbFile)[1] == ".pdb"] if pdbDir else [] 
+    # ESI cycle directories of this operation, in numeric order (ESI_2 before ESI_10)
+    cycleDirs = [p.basename(d) for d in esi_cycle_dirs(outDir)]
+    pdbDir= batchConfig["pathInfo"]["inputDir"] if batchConfig else None
+    pdbFiles = list_pdb_files(pdbDir) if pdbDir and p.isdir(pdbDir) else []
     # Create a combined output directory
     for pdbFile in pdbFiles:
-        
-        protDir= p.join(outDir, p.basename(pdbFile).removesuffix(".pdb"), "00_combined_simulation")
+        protName= p.basename(pdbFile).removesuffix(".pdb")
+        protDir= p.join(outDir, protName, "00_combined_simulation")
         os.makedirs(protDir, exist_ok=True)
-        trajectoryFiles = []
-        topologyFiles = []
+        ## (topology, trajectory) pairs for every step of every cycle, in the order they were run
+        segments = []
         with open (p.join(protDir, "vitals_report.csv"), "w") as vitals_report:
             fieldNames= ['#"Step"','Time (ps)',"Potential Energy (kJ/mole)","Kinetic Energy (kJ/mole)","Total Energy (kJ/mole)","Temperature (K)","Box Volume (nm^3)","Density (g/mL)"]
             writer=DictWriter(vitals_report, fieldnames=fieldNames)
             writer.writeheader()
             stepOffset=0
             timeOffset=0
-            for subDir in subDirs:
-                subDirPath = p.join(outDir, subDir)
-                for root, dirs, files in os.walk(subDirPath):
-                    for file in files:
-                        if root.find(p.basename(pdbFile).removesuffix(".pdb")) != -1 and root.find("ESI_") != -1 and root.find("00_collated_pdbs") == -1:
-                            sourceFile = p.join(root, file)
-                            relativePath = p.relpath(sourceFile, subDirPath)
-                            targetFile = p.join(protDir, relativePath)
-                            if file.endswith("trajectory.pdb"):
-                                if root.find("ESI_1") != -1:
-                                    copyfile(sourceFile,   p.join(protDir, "trajectory.pdb"))
-                                else:
-                                    topologyFiles.append(sourceFile)                   
-                            elif file.endswith(".dcd"):
-                                if root.find("ESI_1") != -1:
-                                    initialTrajectoryFile= sourceFile
-                                else:
-                                    trajectoryFiles.append(sourceFile)
-                            elif file == "vitals_report.csv":
-                                with open(sourceFile, "r", newline="") as input_csv:
-                                    reader = DictReader(input_csv)
+            for cycleDir in cycleDirs:
+                runDir = p.join(outDir, cycleDir, protName)
+                if not p.isdir(runDir):
+                    continue
+                for stepName in sorted(os.listdir(runDir), key=natural_sort_key):
+                    stepDir = p.join(runDir, stepName)
+                    if not p.isdir(stepDir):
+                        continue
+                    topologyFile = p.join(stepDir, "trajectory.pdb")
+                    trajectoryFile = p.join(stepDir, "trajectory.dcd")
+                    if p.isfile(topologyFile) and p.isfile(trajectoryFile):
+                        segments.append((topologyFile, trajectoryFile))
+                    vitalsFile = p.join(stepDir, "vitals_report.csv")
+                    if p.isfile(vitalsFile):
+                        with open(vitalsFile, "r", newline="") as input_csv:
+                            reader = DictReader(input_csv)
 
-                                    lastStep = stepOffset
-                                    lastTime = timeOffset
-                                    for row in reader:
-                                        row['#"Step"'] = str(
-                                            int(row['#"Step"']) + stepOffset
-                                        )
-                                        row["Time (ps)"] = str(
-                                            float(row["Time (ps)"]) + timeOffset
-                                        )
+                            lastStep = stepOffset
+                            lastTime = timeOffset
+                            for row in reader:
+                                row['#"Step"'] = str(
+                                    int(row['#"Step"']) + stepOffset
+                                )
+                                row["Time (ps)"] = str(
+                                    float(row["Time (ps)"]) + timeOffset
+                                )
 
-                                        writer.writerow(row)
-                                        lastStep = int(row['#"Step"'])
-                                        lastTime = float(row["Time (ps)"])
-                                    stepOffset = lastStep
-                                    timeOffset = lastTime
-        initialUniverse= mda.Universe(p.join(protDir, "trajectory.pdb"), initialTrajectoryFile)
+                                writer.writerow(row)
+                                lastStep = int(row['#"Step"'])
+                                lastTime = float(row["Time (ps)"])
+                            stepOffset = lastStep
+                            timeOffset = lastTime
+
+        if not segments:
+            print(f"\n-->{' '*4}No ESI trajectories found for {protName} in {outDir}, not combining them")
+            continue
+
+        ## the first segment (the full droplet) sets the topology of the combined trajectory
+        copyfile(segments[0][0], p.join(protDir, "trajectory.pdb"))
+        initialUniverse= mda.Universe(segments[0][0])
         masterUniverse= mda.Merge(initialUniverse.atoms)
         totalAtoms= initialUniverse.atoms.n_atoms
-        with mda.Writer(p.join(protDir, "trajectory.dcd"), masterUniverse.atoms.n_atoms) as W:
-            for frames in initialUniverse.trajectory:
-                masterUniverse.atoms.positions= initialUniverse.atoms.positions
-                W.write(masterUniverse.atoms)
-            for topologyFile in topologyFiles:
-                ESIcountTop= topologyFile.split("ESI_")[-1].split("/")[0]
-                for trajectoryFile in trajectoryFiles:
-                    ESIcountTraj= topologyFile.split("ESI_")[-1].split("/")[0]
-                    if ESIcountTop == ESIcountTraj:
-                        universe= mda.Universe(topologyFile, trajectoryFile)
-                        smallAtomCount= universe.atoms.n_atoms
-                        if smallAtomCount < totalAtoms:
-                            for ts in universe.trajectory:
-                                framePosition= np.zeros((totalAtoms, 3))
-                                framePosition[:smallAtomCount, :] = universe.atoms.positions
-                                framePosition[smallAtomCount:, :] = 999
-
-                masterUniverse.atoms.positions= framePosition
-                W.write(masterUniverse.atoms)
+        with mda.Writer(p.join(protDir, "trajectory.dcd"), totalAtoms) as W:
+            for topologyFile, trajectoryFile in segments:
+                universe= mda.Universe(topologyFile, trajectoryFile)
+                smallAtomCount= universe.atoms.n_atoms
+                if smallAtomCount > totalAtoms:
+                    print(f"\n-->{' '*4}{trajectoryFile} has more atoms than the first ESI cycle, leaving it out of the combined trajectory")
+                    continue
+                for ts in universe.trajectory:
+                    framePosition= np.full((totalAtoms, 3), 999.0)
+                    framePosition[:smallAtomCount, :] = universe.atoms.positions
+                    masterUniverse.atoms.positions= framePosition
+                    W.write(masterUniverse.atoms)
 
 def combine_method_report(methodReport:str, outDir:str, operationConfig: dict) -> None:
     combinedReport= p.join(outDir, "Full_Methods_Report.md")
     operationName= operationConfig.get("OperationName", "Unknown Operation")
-    if operationConfig.get("type") == "solution":
+    operationType= str(operationConfig.get("type", "")).lower()
+    if operationType == "solution":
         version= "SolutionWing"
-    elif operationConfig.get("type") == "vacuum" or operationConfig.get("type") == "vacuumCM":
+    elif operationType == "vacuum" or operationType == "vacuumcm":
         version= "GasWing"
-    elif operationConfig.get("type") == "ESI":
+    elif operationType == "esi":
         version= "ESIWing"
     else:
         version= "Unknown Version"
+    ## no methods.md is written when miscInfo writeMyMethodsSection is False (or the operation failed)
+    if not p.isfile(methodReport):
+        print(f"\n-->{' '*4}No methods report found at {methodReport}, leaving {operationName} out of {combinedReport}")
+        return
     with open(combinedReport, "a") as combinedFile:
         combinedFile.write(f"# Methods Report for {operationName}\n\n")
         combinedFile.write(f"The following operation was run using the {version} version of drMD.\n\n")
@@ -748,10 +1245,7 @@ def combine_method_report(methodReport:str, outDir:str, operationConfig: dict) -
             combinedFile.write(methodFile.read())
             combinedFile.write("\n\n")
 
-        
 
-
-    
 ######################################################################################################
 def run_combined_report(combined_dir: str, batch_config: dict) -> None:
     report_script = p.join(

@@ -1,75 +1,42 @@
 ## BASIC PYTHON LIBRARIES
-import os
 from os import path as p
 import yaml
-from subprocess import run
-
 
 
 ## ERROR HANDLING ##
-import traceback
-import inspect
 
 
-
-    
+## standard operations: OperationName -> config file in this directory
+## to add a custom standard operation, put its yaml file in this directory and add it here
+STANDARD_OPERATIONS = {
+    "Solvent_Equilibriation": "Solvent_Equilibriation.yaml",
+    "Vacuum_Equilibriation": "Vacuum_Equilibriation.yaml",
+    "Vacuum_Metadynamics": "Vacuum_Metadynamics.yaml",
+    "Solvent_Metadynamics": "Solvent_Metadynamics.yaml",
+}
 
 def standardOperation(OperationName: str) -> dict:
     """
     adds an operation config file parameters to the batch config in drReferral if the operation name is the same as a standard operation.
-    If a user wants to add custom standard operations, add the following code and have the yaml file in the dir
+    If a user wants to add custom standard operations, add the yaml file to this directory and an entry to STANDARD_OPERATIONS
 
-    elif OperationName == "Operation name":
-        with open(f"Operation name config file", "r") as yamlFile:
-            Procedure: dict = yaml.safe_load(yamlFile)
-            os.chdir(os.path.expanduser('~'))
-            os.chdir(CurrentWorkingDir)
-        return Procedure
-    
     Args:
-        OperationName: file path to pdbfile 
+        OperationName: name of the standard operation
+    Returns:
+        Procedure: the standard operation's config, or None for ESI operations (configured by drESI)
+    Raises:
+        ValueError: if OperationName is not a standard operation
     """
-
-    ## sets up file paths
-    CurrentWorkingDir= os.getcwd()
-    FilePath= os.path.dirname(os.path.abspath(__file__))
-    os.chdir(os.path.expanduser('~'))
-    os.chdir(FilePath)
-
     ##Checks operation name for a matching operation yaml file
-    if OperationName == "Solvent_Equilibriation":
-        with open(f"Solvent_Equilibriation.yaml", "r") as yamlFile:
+    if OperationName in STANDARD_OPERATIONS:
+        with open(p.join(p.dirname(p.abspath(__file__)), STANDARD_OPERATIONS[OperationName]), "r") as yamlFile:
             Procedure: dict = yaml.safe_load(yamlFile)
-            os.chdir(os.path.expanduser('~'))
-            os.chdir(CurrentWorkingDir)
-        return Procedure
-    elif OperationName == "Vacuum_Equilibriation":
-        with open(f"Vacuum_Equilibriation.yaml", "r") as yamlFile:
-            Procedure: dict = yaml.safe_load(yamlFile)
-            os.chdir(os.path.expanduser('~'))
-            os.chdir(CurrentWorkingDir)
-            return Procedure
-    elif OperationName == "Vacuum_Metadynamics":
-        with open(f"Vacuum_Metadynamics.yaml", "r") as yamlFile:
-                Procedure: dict = yaml.safe_load(yamlFile)
-        os.chdir(os.path.expanduser('~'))
-        os.chdir(CurrentWorkingDir)
-        return Procedure
-    elif OperationName == "Solvent_Metadynamics":
-        with open(f"Solvent_Metadynamics.yaml", "r") as yamlFile:
-                Procedure: dict = yaml.safe_load(yamlFile)
-        os.chdir(os.path.expanduser('~'))
-        os.chdir(CurrentWorkingDir)
         return Procedure
     elif OperationName.find("ESI") != -1:
-        os.chdir(os.path.expanduser('~'))
-        os.chdir(CurrentWorkingDir)
-        return 
+        return None
     else:
-        print("Error: Standard Procedure not found")
-        os.chdir(os.path.expanduser('~'))
-        os.chdir(CurrentWorkingDir)
-        exit
+        raise ValueError(f"Operation '{OperationName}' has no simulationInfo and is not a standard operation. "
+                         f"Give it simulationInfo, or use one of: {', '.join(STANDARD_OPERATIONS)} (or an ESI operation)")
 
 
 def getSimulationType(Name: str) -> str:
@@ -78,7 +45,10 @@ def getSimulationType(Name: str) -> str:
 
     
     Args:
-        Name: Name of the standard operation
+        Name (str): Name of the standard operation
+
+    Raises:
+        ValueError: if no type can be worked out from the name
     """
     if Name.find("Vacuum") != -1:
         Type = "Vacuum"
@@ -86,4 +56,7 @@ def getSimulationType(Name: str) -> str:
         Type = "Solution"
     elif Name.find("ESI") != -1:
          Type = "ESI"
+    else:
+        raise ValueError(f"Cannot work out the type of operation '{Name}' from its name: "
+                         f"add 'type' (Solution, Vacuum, VacuumCM or ESI), or use one of: {', '.join(STANDARD_OPERATIONS)}")
     return Type

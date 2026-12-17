@@ -1,128 +1,73 @@
+ACCEPTED_PROTEIN_FORCEFIELDS = ["a19SB", "a99SB", "a99SB-ILDN", "a99SB-disp"]
+ACCEPTED_WATER_FORCEFIELDS = ["Tip3p", "Tip4p", "OPC"]
+
+## leaprc file for each protein forcefield
+PROTEIN_LEAPRC = {
+    "a19SB": "leaprc.protein.ff19SB",
+    "a99SB": "oldff/leaprc.ff99SB",
+    "a99SB-ILDN": "oldff/leaprc.ff99SBildn",
+    "a99SB-disp": "leaprc.protein.ff99SBdisp",
+}
+
+## water leaprc, the ion parameters matched to that water model, and the tleap solvent box unit
+## (the box must be the one the water leaprc parameterises, e.g. TIP4PEWBOX for leaprc.water.tip4pew)
+WATER_MODELS = {
+    "Tip3p": {"water": "leaprc.water.tip3p",
+              "ion1": "frcmod.ions1lm_126_tip3p",
+              "ion2": "frcmod.ions234lm_126_tip3p",
+              "box": "TIP3PBOX"},
+    "Tip4p": {"water": "leaprc.water.tip4pew",
+              "ion1": "frcmod.ions1lm_126_tip4pew",
+              "ion2": "frcmod.ions234lm_126_tip4pew",
+              "box": "TIP4PEWBOX"},
+    ## frcmod.ionslm_126_opc holds both the monovalent and multivalent Li/Merz OPC ion parameters
+    "OPC":   {"water": "leaprc.water.opc",
+              "ion1": "frcmod.ionslm_126_opc",
+              "ion2": "frcmod.ionslm_126_opc",
+              "box": "OPCBOX"},
+}
+
+## a99SB-disp is parameterised with its own TIP4P-D water
+A99SB_DISP_TIP4P = {"water": "leaprc.water.tip4pd-a99SBdisp",
+                    "ion1": "frcmod.ions1lm_126_tip4pew",
+                    "ion2": "frcmod.ions234lm_126_tip4pew",
+                    "box": "TIP4PDBOX"}
 
 
 def Forcefield(Protein: str, Water: str ) -> dict:
     """
-        specify which force fields the simulation should use based on user input
+    Specify which force fields the simulation should use based on user input
 
-        Args:
-        Protein:
-        Water:
+    Args:
+        Protein: protein forcefield name, one of ACCEPTED_PROTEIN_FORCEFIELDS
+        Water: water model name, one of ACCEPTED_WATER_FORCEFIELDS
+        (names are case-sensitive here; drConfigTriage normalises config values to these spellings)
 
     Returns:
         Dict {
-            Protein force field
-            Water force field
-            Ion1 force field
-            Ion234 force field
+            "protein": protein leaprc file
+            "water": water leaprc file
+            "ion1": monovalent ion frcmod file
+            "ion2": multivalent ion frcmod file
+            "box": tleap solvent box unit for this water model (e.g. TIP3PBOX)
         }
-    
-    If users want to add additional force fields, use the following template
 
-    if Protein == "Protein forcefield name"
-        ForcefieldDict= {"protein":"protein leaprc file"}
-            if Water == "Water forcefield name"
-            ForcefieldDict.update({"Water": "water leaprc file})
-            ForcefieldDict.update({"ion1": "ion1 frcmod file"})
-            ForcefieldDict.update({"ion2": "ion234 frcmod"})
+    Raises:
+        ValueError: if Protein or Water is not one of the accepted names
 
-    If a users don't want to add a forcefield but want to use a non-specified forcefield, specify the leaprc file for the protein and water forcefield in the config file. The ion frcmod files will be automatically selected based on the water forcefield.
+    To add a forcefield, add it to PROTEIN_LEAPRC or WATER_MODELS and to the accepted lists
+    (drConfigTriage.check_miscInfo reads them).
     """
-    if Protein == "a99SB-disp":
-        ForcefieldDict= {"protein":"leaprc.protein.ff99SBdisp"}
-        if Water == "Tip4p":
-            ForcefieldDict.update({"water": "leaprc.water.tip4pd-a99SBdisp"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip4pew"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip4pew"})
-        elif Water == "Tip3p":
-            ForcefieldDict.update({"water": "leaprc.water.tip3p"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-        elif Water == "OPC":
-            ForcefieldDict.update({"water": "leaprc.water.opc"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_spce"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_spce"})
-        else:
-            ForcefieldDict.update({"water": water})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-   
-    elif Protein == "a99SB-ILDN":
-        ForcefieldDict= {"protein": "oldff/leaprc.ff99SBildn"}
-        if Water == "Tip4p":
-            ForcefieldDict.update({"water": "leaprc.water.tip4pew"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip4pew"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip4pew"})
-        elif Water == "Tip3p":
-            ForcefieldDict.update({"water": "leaprc.water.tip3p"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-        elif Water == "OPC":
-            ForcefieldDict.update({"water": "leaprc.water.opc"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_spce"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_spce"})
-        else:
-            ForcefieldDict.update({"water": water})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-   
-    elif Protein == "a99SB":
-        ForcefieldDict= {"protein": "oldff/leaprc.ff99SB"}
-        if Water == "Tip4p":
-            ForcefieldDict.update({"water": "leaprc.water.tip4pew"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip4pew"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip4pew"})
-        elif Water == "Tip3p":
-            ForcefieldDict.update({"water": "leaprc.water.tip3p"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-        elif Water == "OPC":
-            ForcefieldDict.update({"water": "leaprc.water.opc"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_spce"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_spce"})
-        else:
-            ForcefieldDict.update({"water": water})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-    
-    
-    elif Protein == "a19SB":
-        ForcefieldDict= {"protein":"leaprc.protein.ff19SB"}
-        if Water == "Tip4p":
-            ForcefieldDict.update({"water": "leaprc.water.tip4pew"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip4pew"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip4pew"})
-        elif Water == "Tip3p":
-            ForcefieldDict.update({"water": "leaprc.water.tip3p"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-        elif Water == "OPC":
-            ForcefieldDict.update({"water": "leaprc.water.opc"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_spce"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_spce"})
-        else:
-            ForcefieldDict.update({"water": water})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
+    if Protein not in PROTEIN_LEAPRC:
+        raise ValueError(f"Unknown protein forcefield '{Protein}': accepted values are {ACCEPTED_PROTEIN_FORCEFIELDS}")
+    if Water not in WATER_MODELS:
+        raise ValueError(f"Unknown water forcefield '{Water}': accepted values are {ACCEPTED_WATER_FORCEFIELDS}")
 
+    ForcefieldDict = {"protein": PROTEIN_LEAPRC[Protein]}
+    if Protein == "a99SB-disp" and Water == "Tip4p":
+        ForcefieldDict.update(A99SB_DISP_TIP4P)
     else:
-        ForcefieldDict.update({"protein": protein})
-        if Water == "Tip4p":
-            ForcefieldDict.update({"water": "leaprc.water.tip4pew"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip4pew"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip4pew"})
-        elif Water == "Tip3p":
-            ForcefieldDict.update({"water": "leaprc.water.tip3p"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-        elif Water == "OPC":
-            ForcefieldDict.update({"water": "leaprc.water.opc"})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_spce"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_spce"})
-
-        else:
-            ForcefieldDict.update({"water": water})
-            ForcefieldDict.update({"ion1": "frcmod.ions1lm_126_tip3p"})
-            ForcefieldDict.update({"ion2": "frcmod.ions234lm_126_tip3p"})
-
+        ForcefieldDict.update(WATER_MODELS[Water])
     return ForcefieldDict
-    
+
+

@@ -1,4 +1,4 @@
-from typing import List, Dict
+from typing import Dict
 
 
 def get_residue_heavy_atom_counts():
@@ -64,7 +64,6 @@ def get_ion_residue_names() -> set:
 }
 
 
-
 ##################################################################################
 def get_backbone_atom_names() -> set:
     """
@@ -88,4 +87,9 @@ def get_not_a_run_dir() -> set:
                  "00_drMD_logs",
                    "00_vitals_reports",
                      "01_ligand_parameters",
-                       "00_collated_pdbs"}
+                       "00_collated_pdbs",
+                         "00_report_assets",
+                           "00_drMD_Report",
+                             "00_ccs_analysis",
+                               "00_full_reports",
+                                 "00_portable_reports"}

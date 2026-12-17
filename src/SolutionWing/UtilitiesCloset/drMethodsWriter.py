@@ -1,4 +1,5 @@
 ## BASIC PYTHON LIBRARIES
+import io
 import os
 from os import path as p
 import sys
@@ -20,10 +21,12 @@ from pdbUtils import pdbUtils
 from ExaminationRoom import drLogger
 
 ##  CLEAN CODE
-from typing import Any, Dict, Callable, Iterator, List, Tuple, Set, Union
+from typing import Any, Dict, Callable, Iterator, List, Tuple, Union
 from UtilitiesCloset.drCustomClasses import FilePath, DirectoryPath 
 
 inflecter = inflect.engine()
+## which drMD wing this writer belongs to: "gas", "esi" or "solution"
+METHODS_WING = "solution"
 
 ##########################################################################################
 def methods_writer_protocol(batchConfig: Dict, configDir: DirectoryPath, outDir: DirectoryPath) -> None:
@@ -79,7 +82,8 @@ def write_hardware_methods(methodsFile: FilePath, config: Dict) -> None:
     Writes methods section talking about GPU usage, generic to all simulations run by drMD
     
     Args:
-        methodsFile: (FilePath) Path to methods file
+        methodsFile (FilePath): Path to methods file
+        config (Dict): The configuration dictionary; the CPU count is read from config["hardwareInfo"]
 
     Returns:
         None    
@@ -138,9 +142,9 @@ def write_ligand_parameterisation_methods(configDicts: List[dict], methodsFile: 
     parmchkParamsLigands: set = set()
     allLigandNames = set()
     ## loop through config dicts
-    for config in configDicts:
+    for runConfig in configDicts:
         ## read ligand info | skip if not there
-        ligandInfo = config.get("ligandInfo", False)
+        ligandInfo = runConfig.get("ligandInfo", False)
         if not ligandInfo:
             continue
         ## loop through ligands
@@ -163,23 +167,23 @@ def write_ligand_parameterisation_methods(configDicts: List[dict], methodsFile: 
         ## when we have ligand, but none have been processed by drMD, write a warning to fill this in manually
         methods.write("### Ligand Preparation and Parameterisation\n")
         if len(obabelProtonatedLigands) > 0 and len(antechamberChargesLigands) > 0 and len(parmchkParamsLigands) > 0:
-            methods.write(f"\n**WARNING** drMD did not run any automated procedures to parameterise your ligand(s).")
+            methods.write("\n**WARNING** drMD did not run any automated procedures to parameterise your ligand(s).")
             methods.write("You will need to fill in this section manually.\n")
             return
         ## generic header
-        methods.write(f"Ligand parameter generation was performed using the following procedure: ")
+        methods.write("Ligand parameter generation was performed using the following procedure: ")
         
         ## if all ligands were fully processed by drMD
         if obabelProtonatedLigands == antechamberChargesLigands == parmchkParamsLigands:
             methods.write(f"All ligand were protonated using OpenBabel [Ref. {cite('obabel')}], ")
-            methods.write(f"newly added hydrogen atoms were then renamed to ensure compatability with the AMBER forcefeild. ")
+            methods.write("newly added hydrogen atoms were then renamed to ensure compatibility with the AMBER forcefield. ")
             methods.write(f"Partial charges of all ligand were calculated, and atom types were assigned using antechamber [Ref. {cite('antechamber')}], ")
             methods.write(f"and the parameters for the ligand were generated using parmchk [Ref. {cite('parmchk')}].")
         ## in odd cases where drMD hasn't fully processed ligands
         else:
             if len(obabelProtonatedLigands) > 0:
                 ligand = format_list(list(obabelProtonatedLigands))
-                methods.write(f"The ligand {ligand} were protonated using OpenBabel [Ref. {cite('obabel')}], novel hydrogen atoms were then renamed to ensure compatability with the AMBER forcefeild. ")
+                methods.write(f"The ligand {ligand} were protonated using OpenBabel [Ref. {cite('obabel')}], novel hydrogen atoms were then renamed to ensure compatibility with the AMBER forcefield. ")
             if len(antechamberChargesLigands) > 0:
                 ligand = format_list(list(antechamberChargesLigands))
                 methods.write(f"For the ligand {ligand} partial charges were calculated and atom types were assigned using antechamber [Ref. {cite('antechamber')}]. ")
@@ -204,10 +208,10 @@ def write_protein_preparation_methods(configDicts: List[dict], methodsFile: File
     """
     ## work out which proteins were protonated, collect in a dict
     proteinsProtonated = {}
-    for config in configDicts:
-        proteinInfo = config.get("proteinInfo", False)
+    for runConfig in configDicts:
+        proteinInfo = runConfig.get("proteinInfo", False)
         isProteinProtonated = proteinInfo.get("protons", False)
-        inputPdbName = p.splitext(p.basename(config["pathInfo"]["inputPdb"]))[0]
+        inputPdbName = p.splitext(p.basename(runConfig["pathInfo"]["inputPdb"]))[0]
         proteinsProtonated[inputPdbName] = isProteinProtonated
 
 
@@ -219,8 +223,8 @@ def write_protein_preparation_methods(configDicts: List[dict], methodsFile: File
         methods.write("### Protein Preparation\n")
         ## if all of the proteins were protonated before drMD, write a warning
         if  all(proteinsProtonated.values()):
-            methods.write(f"\n**WARNING** drMD did not run any automated procedures to prepare your proteins. ")
-            methods.write(f"You will need to fill in this section manually. ")
+            methods.write("\n**WARNING** drMD did not run any automated procedures to prepare your proteins. ")
+            methods.write("You will need to fill in this section manually. ")
             methods.write("\n")
         ## if none of the proteins were protonated before drMD, write automated protonation procedure
         elif not any(proteinsProtonated.values()):
@@ -282,18 +286,18 @@ def write_solvation_charge_balance_methods(batchConfig: Dict, configDicts: List[
     boxGeometry = configDicts[0]["miscInfo"]["boxGeometry"]
     ## get an approximate count of water molecules added to the box
     approxWaterCount, counterIonCounts = get_solvation_atom_counts(configDicts, batchConfig)
-    ## write solvation and charge balence methods
+    ## write solvation and charge balance methods
     with open(methodsFile, "a", encoding = "utf-8") as methods:
         methods.write("### Solvation and Charge Balancing\n")
         ## info on solvation box
         methods.write(f"All proteins were placed in {inflect.engine().an(boxGeometry)} {boxGeometry} solvation box with a 10 Å buffer between")
-        methods.write(f" the protein and the nearest edge of the box. ")
+        methods.write(" the protein and the nearest edge of the box. ")
         methods.write("The system was treated using periodic boundary conditions. ")
         ## average water count
         methods.write(f"Approximately {approxWaterCount} TIP3P water molecules were added to the solvation box. ")
         ## info on counter ions
-        methods.write(f"Sodium and Chloride ions were added to the box to balance the charge of the system.\n")
-        methods.write(f"A table showing the counts of counter ions is provided below:\n")
+        methods.write("Sodium and Chloride ions were added to the box to balance the charge of the system.\n")
+        methods.write("A table showing the counts of counter ions is provided below:\n")
         methods.write("|\t Protein Name\t| \tSodium Ions\t| \tChloride Ions\t|\n")
         methods.write("|\t------------\t| \t------------\t| \t------------\t|\n")
         for protName in counterIonCounts:
@@ -311,7 +315,7 @@ def get_solvation_atom_counts(configDicts: List[dict], batchConfig: Dict) -> Tup
     
     Returns:
         approxWaterCount: (int) Number of water molecules added to the solvation box
-        counterIonCounts: (Dict[str,int]) Dictionary of counter-ions counts per protien
+        counterIonCounts: (Dict[str,int]) Dictionary of counter-ions counts per protein
     """
     ## init empty list and dict to store data
     waterCounts = []
@@ -319,13 +323,13 @@ def get_solvation_atom_counts(configDicts: List[dict], batchConfig: Dict) -> Tup
     ## find outDir
     outDir = batchConfig["pathInfo"]["outputDir"]
     ## for each config file...
-    for config in configDicts:
+    for runConfig in configDicts:
         ## find a the solvated pdb file
-        protName = config["proteinInfo"]["proteinName"]
-        inputPdbName = p.splitext(p.basename(config["pathInfo"]["inputPdb"]))[0]
+        protName = runConfig["proteinInfo"]["proteinName"]
+        inputPdbName = p.splitext(p.basename(runConfig["pathInfo"]["inputPdb"]))[0]
         prepDir = p.join(outDir, inputPdbName, "00_prep")
 
-        ligandInfo = config.get("ligandInfo", False)
+        ligandInfo = runConfig.get("ligandInfo", False)
         if ligandInfo:
             solvationDir = p.join(prepDir,"WHOLE")
         else:
@@ -416,7 +420,8 @@ def get_simulation_type_text(sim: Dict, progressionWord: str) -> str:
     Helper Function that converts simulation type to methods text.
 
     Args:
-        sim: (dict) Simulation dictionary
+        sim (Dict): Simulation dictionary
+        progressionWord (str): Prefix for the sentence (e.g. "Next, "); if empty, the sentence is capitalised
 
     Returns:
         text: (str) Methods text
@@ -516,26 +521,26 @@ def selection_to_text(selection: Dict) -> str:
         selectionText = ""
         ## deal with atoms
         atomName = customSelection["ATOM_NAME"]
-        if  atomName == "all":
-            selectionText += "all atoms in"
+        if  _is_wildcard(atomName):
+            selectionText += "all atoms"
         else:
             selectionText += f"atom{identifier_list_to_str(atomName)}"
 
         ## deal with resId and resName together
         residueId = customSelection["RES_ID"]
         residueName = customSelection["RES_NAME"]
-        if not residueId == "all" and not residueName == "all":
-            if isinstance(residueId, str) and isinstance(residueName, str):
+        if not _is_wildcard(residueId) and not _is_wildcard(residueName):
+            if not isinstance(residueId, list) and not isinstance(residueName, list):
                 selectionText += f" in residue {residueName}{residueId}"
             else:
-                selectionText += f" in residue {identifier_list_to_str(residueId)}{identifier_list_to_str(residueName)}"
-        elif not residueId == "all":
-            selectionText += f" in residue {identifier_list_to_str(residueId)}"
-        elif not residueName == "all":
-            selectionText += f" in residue {identifier_list_to_str(residueName)}"
+                selectionText += f" in residue{identifier_list_to_str(residueName)}{identifier_list_to_str(residueId)}"
+        elif not _is_wildcard(residueId):
+            selectionText += f" in residue{identifier_list_to_str(residueId)}"
+        elif not _is_wildcard(residueName):
+            selectionText += f" in residue{identifier_list_to_str(residueName)}"
         ## deal with chain
         chainId = customSelection["CHAIN_ID"]
-        if not chainId == "all":
+        if not _is_wildcard(chainId):
             selectionText += f" in chain{identifier_list_to_str(chainId)}"
 
         selectionTexts.append(selectionText)
@@ -571,6 +576,13 @@ def get_restraint_target(restraint: str) -> str:
     return ""
 
 ##########################################################################################
+def _is_wildcard(value: Any) -> bool:
+    """
+    drSelector treats "_" as a wildcard in custom selections ("all" is also accepted for backwards compatibility)
+    """
+    return isinstance(value, str) and value in ("_", "all")
+
+##########################################################################################
 def identifier_list_to_str(identifier: Union[str, list]) -> str:
     """
     Helper function that puts an 's' for a list or nothing for a string
@@ -581,8 +593,8 @@ def identifier_list_to_str(identifier: Union[str, list]) -> str:
     Returns:
         text: (str) methods text for the identifier
     """
-    if isinstance(identifier, str):
-        return " " + identifier
+    if isinstance(identifier, (str, int)):
+        return " " + str(identifier)
     else:
         return f"s {format_list(identifier)}"
 
@@ -609,25 +621,25 @@ def write_per_step_simulation_methods(methodsFile: FilePath, sim: dict, stepInde
         ## deal with EM and maxIterations
         if sim["simulationType"] == "EM":
             if sim["maxIterations"] == -1:
-                methods.write(f"This energy minimisation step was performed until it reached convergence. ")
+                methods.write("This energy minimisation step was performed until it reached convergence. ")
             else:
                 methods.write(f"This energy minimisation step was performed for {sim['maxIterations']} steps, ")
-                methods.write(f"or until it reached convergence. ")
+                methods.write("or until it reached convergence. ")
         ## deal with NPT, NVT, META
         else:
             methods.write(f"This simulation was performed for {sim['duration']} ") 
             if "temperature" in sim:
                 methods.write(f" at {sim['temperature']} K. ") 
             elif "temperatureRange" in sim:
-                methods.write(f"The temperature of this simulation was stepped through the range ")
+                methods.write("The temperature of this simulation was stepped through the range ")
                 methods.write(f"{format_list([str(temp) + ' K' for temp in sim['temperatureRange']])} in even time increments. ")
 
             ## deal with heavy protons // timestep
             heavyProtons = sim.get("heavyProtons", False)
             if heavyProtons:
-                methods.write(f"This simulation was performed using a mass of 4.03036 amu for hydrogen atoms. ")
-                methods.write(f"The mass added to each hydrogen atom was subtracted from the mass of the heavy atom it was bonded to. ")
-                methods.write(f"This, combined with the constraints placed upon bonds between heavy and hydrogen atoms, ")
+                methods.write("This simulation was performed using a mass of 4.03036 amu for hydrogen atoms. ")
+                methods.write("The mass added to each hydrogen atom was subtracted from the mass of the heavy atom it was bonded to. ")
+                methods.write("This, combined with the constraints placed upon bonds between heavy and hydrogen atoms, ")
                 methods.write(f"allowed the simulation to be performed using a timestep of {sim['timestep']} [Ref. {cite('heavyProtons')}]. ")
             else:
                 methods.write(f"This simulation was performed using a timestep of {sim['timestep']}. ")
@@ -640,6 +652,21 @@ def write_per_step_simulation_methods(methodsFile: FilePath, sim: dict, stepInde
         methods.write(f"{get_restraints_methods_text(sim)}\n")
         ## line break at the end of the section
         methods.write("\n")
+##########################################################################################
+def is_sms_ccs_bias(bias: dict) -> bool:
+    """True for a CCS bias with the (default) SMS predicted-CCS proxy"""
+    return str(bias.get("biasVar", "")).upper() == "CCS" and str(bias.get("proxy", "SMS")).upper() == "SMS"
+##########################################################################################
+def bias_unit(bias: dict) -> str:
+    """Unit of a metadynamics bias variable (empty for dimensionless variables)"""
+    biasVar = str(bias.get("biasVar", "")).upper()
+    if biasVar in ["RMSD", "DISTANCE", "RG"]:
+        return "Å"
+    if biasVar in ["ANGLE", "TORSION"]:
+        return "°"
+    if biasVar == "CCS":
+        return {"SMS": "Å²", "RG": "Å"}.get(str(bias.get("proxy", "SMS")).upper(), "")
+    return ""
 ##########################################################################################
 def write_metadynamics_simulation_methods(methodsFile: FilePath, sim: dict) -> None:
     """
@@ -661,21 +688,24 @@ def write_metadynamics_simulation_methods(methodsFile: FilePath, sim: dict) -> N
         methods.write(f"a frequency parameter of {metaDynamicsInfo['frequency']}. ")
 
         if len(biases) > 1:
-            methods.write(f"The following bias variables were used in this simulation: ")
+            methods.write("The following bias variables were used in this simulation: ")
         for bias in biases:
-            if bias["biasVar"].upper() in ["RMSD", "DISTANCE"]:
-                unit = "Å"
-            elif bias["biasVar"].upper() in ["ANGLE", "TORSION"]:
-                unit = "°"
-  
+            unit = bias_unit(bias)
             biasSelection = bias["selection"]
             methods.write(f"This simulation used a {bias['biasVar']} bias variable ")
-            methods.write(f"with a maximum value of {bias['maxValue']} {unit } and ")
-            methods.write(f"a minimum value of {bias['minValue']} {unit}. ")
-            methods.write(f"Gaussians with a width parameter of {bias['biasWidth']} {unit} were used to perturb the bias variable. ")
+            methods.write(f"with a maximum value of {bias.get('maxValue', 'unknown')} {unit} and ")
+            methods.write(f"a minimum value of {bias.get('minValue', 'unknown')} {unit}. ")
+            methods.write(f"Gaussians with a width parameter of {bias.get('biasWidth', 'unknown')} {unit} were used to perturb the bias variable. ")
             methods.write(f"This bias variable was applied to {selection_to_text(biasSelection)}. ")
-
-
+            if is_sms_ccs_bias(bias):
+                methods.write("The biased variable was the collision cross section predicted from the radius of gyration by the "
+                              f"scaled macroscopic sphere model [Ref. {cite('smsCCS')}], anchored to the ShadowScreen collision cross "
+                              "section of the starting structure, with harmonic walls at the edges of the collision cross section window. ")
+                ccsInfo = bias.get("ccsInfo") or {}
+                if ccsInfo.get("adaptiveSlope", True) and not ccsInfo.get("fragments"):
+                    methods.write("The slope of the predictor was refitted during the simulation, by least squares against the "
+                                  "ShadowScreen collision cross sections calculated on the fly; the bias was deposited along the "
+                                  "starting predictor, to which the refitted prediction is linearly related. ")
 
 
 ##########################################################################################
@@ -684,7 +714,8 @@ def write_generic_simulation_methods(methodsFile: FilePath, simulationInfo: dict
     Writes methods section generic to all simulations run by drMD
 
     Args:
-        methodsFile: (FilePath) Path to methods file
+        methodsFile (FilePath): Path to methods file
+        simulationInfo (dict): The list of simulation step dictionaries, used to detect which ensembles were run
 
     Returns:
         None
@@ -716,7 +747,8 @@ def write_forecefields_methods(configDicts: List[dict], methodsFile: FilePath):
     Writes methods section talking about forcefields, generic to all simulations run by drMD
     
     Args:
-        methodsFile: (FilePath) Path to methods file
+        configDicts (List[dict]): The per-system config dictionaries; forcefields are read from the first one
+        methodsFile (FilePath): Path to methods file
 
     Returns:
         None    
@@ -774,6 +806,7 @@ def cite(key: str) -> str:
         "settle": ["10.1002/jcc.540130805"],
         "pme":["10.1063/1.464397"],
         "metadynamics": ["10.1103/PhysRevLett.100.020603"],
+        "smsCCS": ["10.1021/acs.jpcb.8b03825"],
         ## analysis citations
         "MDAnalysis": ["10.1002/jcc.21787", "10.25080/Majora-629e541a-00e"],
         ## parameter citations (keys match the leaprc names logged by drPrep, e.g. leaprc.protein.ff19SB -> ff19SB)
@@ -813,7 +846,13 @@ METHODS_LOG_HEADER = (
     "## This file is automatically generated by drMD. Do not edit manually.\n"
     "## This file contains information about the methods used in the simulations.\n"
 )
-METHODS_LOG_SECTIONS = {"hardwareInfo": dict, "prep": list, "simulation": list, "analysis": list}
+METHODS_LOG_SECTIONS = {"hardwareInfo": dict, "software": dict, "userConfig": dict,
+                        "prep": list, "simulation": list, "analysis": list, "decisions": list}
+## worker processes may not inherit config.YAML_FILE (e.g. spawned rather than forked), so the
+## log path is also kept in the environment, which every child process does inherit
+METHODS_LOG_ENV_VAR = "DRMD_METHODS_LOG"
+## python packages whose versions are recorded in the methods log (missing ones are skipped)
+SOFTWARE_PACKAGES = ["openmm", "pdb2pqr", "propka", "MDAnalysis", "mdtraj", "parmed", "pdbUtils", "scikit-learn"]
 
 
 def _to_yaml_safe(value: Any) -> Any:
@@ -835,6 +874,14 @@ def _to_yaml_safe(value: Any) -> Any:
     return str(value)
 
 
+def _get_methods_log_path() -> Union[FilePath, None]:
+    """Path of the methods log: set by create_methods_log in this process, or inherited via the environment."""
+    logFilePath = config.YAML_FILE or os.environ.get(METHODS_LOG_ENV_VAR)
+    if logFilePath and not config.YAML_FILE:
+        config.YAML_FILE = logFilePath
+    return logFilePath
+
+
 def _load_methods_log(logFilePath: FilePath) -> dict:
     """Reads the methods log, returning an empty log if the file is missing or empty."""
     logDict = {}
@@ -851,8 +898,14 @@ def _load_methods_log(logFilePath: FilePath) -> dict:
 def _edit_methods_log() -> Iterator[dict]:
     """
     Locks the methods log, yields it as a dict for editing, then saves it if anything changed.
+    If no methods log has been set up, the edit is discarded with a warning rather than
+    crashing the simulation that is trying to record its settings.
     """
-    logFilePath: FilePath = config.YAML_FILE
+    logFilePath = _get_methods_log_path()
+    if logFilePath is None:
+        drLogger.log_info("WARNING: methods log not initialised, this setting was not recorded", True)
+        yield {section: sectionType() for section, sectionType in METHODS_LOG_SECTIONS.items()}
+        return
     lockFilePath: FilePath = p.join(p.dirname(logFilePath), ".methods_log.lock")
     with open(lockFilePath, "w") as lockFile:
         fcntl.flock(lockFile, fcntl.LOCK_EX)
@@ -895,8 +948,75 @@ def create_methods_log(yamlDir: FilePath):
         None
     """
     config.YAML_FILE = p.join(yamlDir, "methods_log.yaml")
+    os.environ[METHODS_LOG_ENV_VAR] = config.YAML_FILE
     with _edit_methods_log():
         pass
+    add_software_versions_to_log()
+
+
+def add_software_versions_to_log() -> None:
+    """Records the versions of the software drMD used (python packages, plus AmberTools from conda-meta)."""
+    from importlib import metadata
+    versions = {}
+    for package in SOFTWARE_PACKAGES:
+        try:
+            versions[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            continue
+    ## AmberTools is not a python package: read its version from the conda environment, if there is one
+    for condaMeta in sorted(glob(p.join(sys.prefix, "conda-meta", "ambertools-*.json"))):
+        versions["AmberTools"] = p.basename(condaMeta).split("-")[1]
+    with _edit_methods_log() as logDict:
+        logDict["software"].update(versions)
+
+
+def add_user_config_to_log(batchConfig: dict) -> None:
+    """Records the validated batch config: every choice the user made (or drMD defaulted) for this run."""
+    with _edit_methods_log() as logDict:
+        logDict["userConfig"] = _to_yaml_safe(batchConfig)
+
+
+def add_decision_to_log(stage: str, decision: str, madeBy: str = "drMD",
+                        subject: Union[str, None] = None, details: Any = None) -> None:
+    """
+    Records a decision that affects the simulations, so that methods.md can report it.
+
+    Args:
+        stage: (str) where the decision was made, e.g. "config", "prep", "simulation", "analysis"
+        decision: (str) one sentence describing what was decided
+        madeBy: (str) "user" if it came from the config, "drMD" if drMD chose it
+        subject: (str) the protein or step it applies to (optional)
+        details: (Any) extra structured information (optional)
+    """
+    entry = {"stage": stage, "madeBy": madeBy, "decision": decision}
+    if subject is not None:
+        entry["subject"] = subject
+    if details is not None:
+        entry["details"] = details
+    entry = _to_yaml_safe(entry)
+    with _edit_methods_log() as logDict:
+        ## parallel workers can make the same decision: record it once
+        if entry not in logDict["decisions"]:
+            logDict["decisions"].append(entry)
+
+
+def add_config_disorders_to_log(configDisorders: dict) -> None:
+    """
+    Records every default or automatic choice drMD made while validating the config.
+    After a successful triage, any remaining message in configDisorders describes such a choice.
+    """
+    def _walk(node, path):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                yield from _walk(value, path + [str(key)])
+        elif isinstance(node, (list, tuple)):
+            for index, value in enumerate(node):
+                yield from _walk(value, path + [str(index)])
+        elif isinstance(node, str) and node.strip():
+            yield ".".join(path), node.strip()
+
+    for settingPath, message in _walk(configDisorders or {}, []):
+        add_decision_to_log("config", message, madeBy="drMD", subject=settingPath)
 
 ##########################################################################################
 def add_protein_to_preparation_log(proteinName: str):
@@ -986,406 +1106,704 @@ def add_hardware_info_to_log(hardwareInfo: dict):
         logDict["hardwareInfo"] = _to_yaml_safe(hardwareSnapshot)
 
 
-def write_log_to_methods_file(outDir: FilePath):
+##########################################################################################
+## methods.md SECTIONS BUILT FROM THE METHODS LOG
+## Every section is written from methods_log.yaml only, and each one is isolated so a
+## malformed log entry cannot stop methods.md being written.
+##########################################################################################
+def _run_methods_section(f, sectionName: str, sectionFunction: Callable[[], None]) -> None:
+    """Runs one section writer; on failure notes it in methods.md and carries on."""
+    try:
+        sectionFunction()
+    except Exception as errorMessage:
+        drLogger.log_info(f"WARNING: could not write the {sectionName} section of methods.md: {errorMessage}", True)
+        f.write(
+            f"\n> The {sectionName} section could not be written automatically "
+            f"({type(errorMessage).__name__}: {errorMessage}). The raw values are in methods_log.yaml.\n"
+        )
+
+
+def _unique(values) -> list:
+    """Unique values in first-seen order, ignoring None and empty strings."""
+    seen = []
+    for value in values:
+        if value is None or value == "" or value in seen:
+            continue
+        seen.append(value)
+    return seen
+
+
+def _step_summary(step: dict) -> str:
+    """Short description of one simulation step, e.g. 'equilibration (NpT, 100 ps, 300 K)'."""
+    stepName = step.get("stepName", "unnamed step")
+    simType = str(step.get("simulationType") or step.get("type") or "").upper()
+    typeNames = {"EM": "energy minimisation", "NPT": "NpT", "NVT": "NVT", "META": "metadynamics"}
+    parts = [typeNames.get(simType, simType)] if simType else []
+    if simType != "EM" and step.get("duration"):
+        parts.append(str(step["duration"]))
+    if simType != "EM":
+        temperatureRange = step.get("temperatureRange")
+        if temperatureRange:
+            if isinstance(temperatureRange, list):
+                temperatureRange = f"{temperatureRange[0]}-{temperatureRange[-1]}"
+            parts.append(f"{temperatureRange} K")
+        elif step.get("temperature") is not None:
+            parts.append(f"{step['temperature']} K")
+    return f"{stepName} ({', '.join(parts)})" if parts else str(stepName)
+
+
+def _config_water_model(logDict: dict) -> Union[str, None]:
+    """drPrep does not log the water model in forceFields: fall back to the user config (miscInfo -> forcefield -> water)"""
+    userConfig = logDict.get("userConfig") or {}
+    forcefield = (userConfig.get("miscInfo") or {}).get("forcefield") or {}
+    return forcefield.get("water") if isinstance(forcefield, dict) else None
+
+def _quick_methods_text(logDict: dict) -> str:
+    """A short, paper-ready summary of the whole run, built only from the methods log."""
+    prepList = logDict.get("prep") or []
+    simList = logDict.get("simulation") or []
+    analysisList = logDict.get("analysis") or []
+    decisions = logDict.get("decisions") or []
+    software = logDict.get("software") or {}
+    esiInfo = logDict.get("esiInfo") or {}
+    sentences = []
+
+    ## systems and parameters
+    proteinNames = _unique(protein.get("proteinName") for protein in prepList)
+    forceFields = [protein.get("forceFields") or protein.get("forcefield") or {} for protein in prepList]
+    proteinFFs = _unique(ff.get("protein") for ff in forceFields)
+    waterFFs = _unique(ff.get("water") or _config_water_model(logDict) for ff in forceFields)
+    ligandNames = _unique(ligand.get("ligandName") for protein in prepList for ligand in (protein.get("ligands") or []))
+    if proteinNames:
+        sentence = f"{len(proteinNames)} system(s) ({format_list(proteinNames)}) were prepared with drMD [Ref. {cite('drMD')}]"
+        if proteinFFs:
+            sentence += f" and parameterised with the AMBER {format_list(proteinFFs)} forcefield(s) [Ref. {format_list([cite(ff) for ff in proteinFFs])}]"
+        if METHODS_WING != "gas" and waterFFs:
+            sentence += f" and the {format_list(waterFFs)} water model(s) [Ref. {format_list([cite(ff) for ff in waterFFs])}]"
+        if ligandNames:
+            sentence += f", including the ligand(s) {format_list(ligandNames)}"
+        amberVersion = f" {software['AmberTools']}" if software.get("AmberTools") else ""
+        sentence += f", using tleap from AmberTools{amberVersion} [Ref. {cite('ambertools')}]."
+        sentences.append(sentence)
+
+    ## environment
+    if METHODS_WING == "gas":
+        sentences.append("All simulations were performed in the gas phase (in vacuo), without solvent or periodic boundary conditions.")
+    elif METHODS_WING == "esi":
+        radii = _unique(protein.get("systemRadius") for protein in prepList)
+        sentence = "Electrospray ionisation was modelled by evaporating a water droplet"
+        if radii:
+            sentence += f" (initial radius {format_list([str(radius) for radius in radii])} nm)"
+        sentence += " surrounding the protein"
+        if esiInfo:
+            sentence += (f" over {esiInfo.get('esiCount', 'an unknown number of')} cycle(s) in "
+                         f"{str(esiInfo.get('mode', 'unknown')).lower()} ion mode, removing water further than "
+                         f"{esiInfo.get('cutoff', 'an unknown distance')} Å from the protein after each cycle")
+        sentences.append(sentence + ".")
+    elif METHODS_WING == "solution":
+        geometries = _unique(protein.get("boxGeometry") for protein in prepList)
+        paddings = _unique(protein.get("boxSize") for protein in prepList)
+        sentence = "Each system was solvated"
+        if geometries:
+            sentence += f" in a {format_list([str(g) for g in geometries])} box"
+        if paddings:
+            sentence += f" with {format_list([str(pad) for pad in paddings])} Å padding"
+        sentences.append(sentence + " and neutralised with sodium and chloride counter-ions.")
+
+    ## protonation / charge
+    chargeMethods = _unique(str(protein.get("chargeMethod")).lower() for protein in prepList if protein.get("chargeMethod"))
+    charges = [(protein.get("proteinName"), protein.get("charge")) for protein in prepList if protein.get("charge") is not None]
+    pHs = _unique(protein.get("protonation") for protein in prepList if protein.get("protonation") not in (None, False))
+    if chargeMethods or charges:
+        sentence = "Protein protonation states were assigned"
+        if chargeMethods:
+            sentence += f" with drMD's {format_list(chargeMethods)} charge method(s) (PDB2PQR [Ref. {cite('pdb2pqr')}]"
+            sentence += f" and PROPKA [Ref. {cite('propka')}])" if "simple" in chargeMethods else ")"
+        if charges:
+            sentence += f", giving net protein charge(s) of {format_list([f'{charge:+d}' if isinstance(charge, int) else str(charge) for _, charge in charges])}"
+        sentences.append(sentence + ".")
+    elif pHs:
+        sentences.append(f"Proteins were protonated with PDB2PQR [Ref. {cite('pdb2pqr')}] and PROPKA [Ref. {cite('propka')}] "
+                         f"at pH {format_list([str(pH) for pH in pHs])}.")
+
+    ## simulations (first-aid rescue runs are reported under Decisions instead)
+    simList = [step for step in simList if not str(step.get("stepName", "")).startswith("firstAid_")]
+    if simList:
+        openmmVersion = f" {software['openmm']}" if software.get("openmm") else ""
+        sentence = (f"Simulations were run with OpenMM{openmmVersion} [Ref. {cite('openmm')}] as {len(simList)} consecutive step(s): "
+                    f"{format_list([_step_summary(step) for step in simList])}")
+        integrators = _unique(step.get("integrator") for step in simList)
+        timesteps = _unique(step.get("timestep") or step.get("timeStep") for step in simList)
+        if integrators:
+            sentence += f", using {format_list([str(i) for i in integrators])}"
+        if timesteps:
+            sentence += f" with a timestep of {format_list([str(t) for t in timesteps])}"
+        sentences.append(sentence + ".")
+
+    ## analysis
+    analysisNames = _unique(step.get("analysisStep") for step in analysisList)
+    if analysisNames:
+        sentences.append(f"Trajectories were analysed by {format_list([str(name) for name in analysisNames])}.")
+
+    ## decisions
+    firstAidCount = sum(1 for decision in decisions if decision.get("stage") == "simulation" and "first aid" in str(decision.get("decision", "")).lower())
+    if firstAidCount:
+        sentences.append(f"drMD's first-aid protocol was used {firstAidCount} time(s) to recover crashed simulations (see Decisions).")
+    automaticCount = sum(1 for decision in decisions if decision.get("madeBy") == "drMD")
+    if automaticCount:
+        sentences.append(f"{automaticCount} setting(s) were chosen automatically by drMD; each is listed under Decisions.")
+
+    if not sentences:
+        return "No preparation, simulation or analysis steps were recorded in the methods log.\n"
+    return " ".join(sentences) + "\n\n"
+
+
+def _write_decisions_section(f, logDict: dict) -> None:
+    """Lists every recorded decision, grouped by stage, with who made it."""
+    decisions = logDict.get("decisions") or []
+    f.write("\n## Decisions\n")
+    f.write(
+        "Choices that affected these simulations, as recorded in methods_log.yaml. "
+        "**user**: set in the config file; **drMD**: chosen automatically by drMD. "
+        "The full validated config is stored under `userConfig` in methods_log.yaml.\n"
+    )
+    if not decisions:
+        f.write("\nNo decisions were recorded.\n")
+        return
+    stageOrder = _unique([decision.get("stage", "other") for decision in decisions])
+    for stage in stageOrder:
+        f.write(f"\n### {str(stage).capitalize()}\n")
+        for decision in decisions:
+            if decision.get("stage", "other") != stage:
+                continue
+            subject = f"{decision['subject']}: " if decision.get("subject") else ""
+            f.write(f"- [{decision.get('madeBy', 'unknown')}] {subject}{decision.get('decision', '')}\n")
+
+
+def _write_software_section(f, logDict: dict) -> None:
+    """Lists the software versions recorded at the start of the run."""
+    software = logDict.get("software") or {}
+    f.write("\n## Software Versions\n")
+    if not software:
+        f.write("No software versions were recorded.\n")
+        return
+    hardwareInfo = logDict.get("hardwareInfo") or {}
+    if hardwareInfo.get("pythonVersion"):
+        f.write(f"- Python {hardwareInfo['pythonVersion']}\n")
+    for package, version in software.items():
+        f.write(f"- {package} {version}\n")
+
+
+def _format_disulphides(disulphides: list) -> str:
+    """Disulphide bond pairs as readable text, e.g. 'A:CYS:12-A:CYS:40', or 'none'."""
+    return format_list([f"{pair[0]}-{pair[1]}" for pair in disulphides]) if disulphides else "none"
+
+
+def _normalise_sim_type(step: dict) -> str:
+    """Upper-case simulation type of a step, from simulationType or type."""
+    return (step.get("simulationType") or step.get("type") or "").upper()
+
+
+def _step_timestep(step: dict):
+    """Timestep of a step, under either of its logged spellings."""
+    return step.get("timestep") or step.get("timeStep")
+
+
+def _format_scalar(value, unit_suffix: str = "") -> str:
+    """A logged value as text, with a unit suffix added to numbers only."""
+    if value is None:
+        return "unknown"
+    if isinstance(value, (int, float)):
+        return f"{value}{unit_suffix}"
+    return str(value)
+
+
+def _format_gpu_details(hardwareInfo: dict) -> str:
+    """One sentence describing the GPUs visible to the job."""
+    gpuNames = hardwareInfo.get("gpuNames") or []
+    gpuMemory = hardwareInfo.get("gpuMemoryTotalMiB") or []
+    if not gpuNames:
+        return "No GPU acceleration was detected or used."
+
+    formattedGpus = []
+    for index, gpuName in enumerate(gpuNames):
+        if index < len(gpuMemory) and gpuMemory[index] is not None:
+            formattedGpus.append(f"{gpuName} ({gpuMemory[index]} MiB total memory)")
+        else:
+            formattedGpus.append(str(gpuName))
+
+    if len(formattedGpus) == 1:
+        return f"A single GPU was visible to the job: {formattedGpus[0]}."
+    return f"The visible GPUs were: {format_list(formattedGpus)}."
+
+
+def _write_methods_header(f) -> None:
+    """Writes the title and introduction at the top of methods.md."""
+    f.write("## Molecular Dynamics Protocol\n\n")
+    f.write(f"**This methods section was automatically generated by drMD [Ref. {cite('drMD')}].**\n")
+    f.write("This document contains all the information needed to recreate your simulations.\n")
+    f.write("Feel free to use this as the basis for your methods section in your papers, thesis, etc.\n")
+
+
+def _section_overview(f, prepList: list, simList: list) -> None:
+    """Writes the Run Overview section."""
+    f.write("### Run Overview\n\n")
+    f.write(
+        f"This methods file summarizes {len(prepList)} prepared system(s) and {len(simList)} simulation step(s) "
+        f"recorded by drMD.\n"
+    )
+
+
+def _section_hardware(f, hardwareInfo: dict, parallelCPU, subprocessCPU, nCpus) -> None:
+    """Writes the Hardware Information section."""
+    # Hardware Information
+    f.write("\n### Hardware Information\n\n")
+    f.write(
+        f"Computations were executed on the {hardwareInfo.get('platform', 'unknown')} platform using "
+        f"{parallelCPU} parallel process(es) with {subprocessCPU} CPU(s) per process. "
+        f"This corresponds to approximately {nCpus} CPU(s) in total. "
+        f"The run was executed on {hardwareInfo.get('hostname', 'an unknown host')} with Python "
+        f"{hardwareInfo.get('pythonVersion', sys.version.split()[0])} on {hardwareInfo.get('operatingSystem', 'an unknown operating system')}. "
+    )
+    f.write(_format_gpu_details(hardwareInfo) + " ")
+    f.write("\n")
+
+
+def _ligand_prep_sentence(ligand: dict) -> str:
+    """One sentence describing how a ligand was protonated and parameterised."""
+    ligandName = ligand.get("ligandName", "unknown ligand")
+    ligandParts = []
+    if ligand.get("protons"):
+        ligandParts.append(
+            f"was protonated using OpenBabel [Ref. {cite('obabel')}] and any added hydrogens were renamed to preserve AMBER compatibility"
+        )
+    else:
+        ligandParts.append("was used in its supplied protonation state")
+
+    charge = ligand.get("charge")
+    if charge is not None and not ligand.get("mol2"):
+        ligandParts.append(
+            f"was assigned a target charge of {charge} and parameterised with antechamber [Ref. {cite('antechamber')}]"
+        )
+        ligandParts.append(f"parameter completion used parmchk2 [Ref. {cite('parmchk')}]")
+    elif ligand.get("mol2"):
+        mol2Name = p.basename(str(ligand.get("mol2")))
+        ligandParts.append(f"used a mol2 file ({mol2Name}) for charges and atom types")
+
+    if ligand.get("frcmod"):
+        frcmodName = p.basename(str(ligand.get("frcmod")))
+        ligandParts.append(f"used a frcmod file ({frcmodName}) for final parameters")
+
+    if ligand.get("lib"):
+        libName = p.basename(str(ligand.get("lib")))
+        ligandParts.append(f"also loaded a library file ({libName})")
+
+    return f"{ligandName} {'; '.join(ligandParts)}.\n"
+
+
+def _write_ligand_prep(f, proteinName: str, ligands: list) -> None:
+    """Writes the ligand preparation text for one protein."""
+    ligandNames = [ligand.get("ligandName", "unknown ligand") for ligand in ligands]
+    f.write(f"{proteinName} was prepared with {len(ligandNames)} ligand(s): {format_list(ligandNames)}.\n")
+    for ligand in ligands:
+        f.write(_ligand_prep_sentence(ligand))
+
+    f.write(
+        f"Ligand parameterisation was recorded for {format_list(ligandNames)} and stored the charge, protonation, and parameter file metadata.\n"
+    )
+
+
+def _write_residue_notes(f, proteinName: str, protein: dict) -> None:
+    """Writes the non-canonical residue, protonation and disulphide details of one protein."""
+    if protein.get("nonCanonicalResidueNames"):
+        f.write(
+            f"{proteinName} was prepared with the following non-canonical residues: "
+            f"{format_list(protein['nonCanonicalResidueNames'])}.\n"
+        )
+
+    if protein.get("nonCanonicalResidueData"):
+        f.write("Non-canonical residue parameter data were supplied for the following residues:\n")
+        for residueName, residueData in protein["nonCanonicalResidueData"].items():
+            residueParts = []
+            if residueData.get("mol2"):
+                residueParts.append(f"mol2: {residueData['mol2']}")
+            if residueData.get("frcmod"):
+                residueParts.append(f"frcmod: {residueData['frcmod']}")
+            if residueData.get("lib"):
+                residueParts.append(f"lib: {residueData['lib']}")
+            f.write(f"- {residueName} ({format_list(residueParts)})\n")
+        f.write("\n")
+
+    if protein.get("protonation") is not False and protein.get("protonation") is not None:
+        f.write(
+            f"{proteinName} was protonated using PDB2PQR [Ref. {cite('pdb2pqr')}] and Propka "
+            f"[Ref. {cite('propka')}], at a pH of {protein['protonation']}.\n"
+        )
+
+    if protein.get("disulphides"):
+        f.write(
+            f"{proteinName} was prepared with the following disulphide bonds: "
+            f"{_format_disulphides(protein['disulphides'])}.\n"
+        )
+
+
+def _write_solvation_box(f, proteinName: str, protein: dict) -> None:
+    """Writes the solvent box and counter-ions of one protein."""
+    boxGeometry = protein.get("boxGeometry") or protein.get("solventGeometry") or "unknown"
+    boxSize = protein.get("boxSize") or protein.get("padding") or "unknown"
+    f.write(
+        f"{proteinName} was solvated in a {boxGeometry} box, with a padding of {_format_scalar(boxSize, ' Å')} "
+        f"between the protein and the box walls.\n"
+    )
+
+    ionCounts = protein.get("counterIons") or protein.get("ionCounts") or {}
+    sodiumIons = ionCounts.get("cations", 0)
+    chlorideIons = ionCounts.get("anions", 0)
+    f.write(
+        f"Counter-ions were added to neutralise the system, with {sodiumIons} sodium ions and "
+        f"{chlorideIons} chloride ions added.\n"
+    )
+
+
+def _write_prep_forcefield(f, proteinName: str, protein: dict, logDict: dict) -> None:
+    """Writes the forcefields and dihedral corrections of one protein."""
+    forcefield = protein.get("forcefield") or protein.get("forceFields") or {}
+    proteinFF = forcefield.get("protein", "unknown")
+    waterFF = forcefield.get("water") or _config_water_model(logDict) or "unknown"
+    ion1 = forcefield.get("ion1", "unknown")
+    ion2 = forcefield.get("ion2", "unknown")
+    generalFF = forcefield.get("general")
+    f.write(
+        f"The system was parameterised using the AMBER {proteinFF} forcefield [Ref. {cite(proteinFF)}] "
+        f"and the {waterFF} water model [Ref. {cite(waterFF)}]. "
+        f"Ion parameters were taken from {ion1} (monovalent ions) and {ion2} (multivalent ions) [Ref. {cite('ionParams')}]. "
+    )
+    if generalFF:
+        f.write(f"General ligand parameters were sourced from {generalFF}. ")
+    f.write(f"All parameters were prepared using tleap from the Ambertools package [Ref. {cite('ambertools')}].\n")
+
+    if (protein.get("alteredDihedrals") or 0) > 0:
+        f.write(
+            f"{proteinName} was prepared with {protein['alteredDihedrals']} altered dihedral angle(s) "
+            f"to correct zero-degree torsions using pmd as part of the Ambertools package [Ref. {cite('ambertools')}].\n"
+        )
+
+
+def _write_protein_prep(f, protein: dict, logDict: dict) -> None:
+    """Writes the preparation subsection for one protein."""
+    proteinName = protein.get("proteinName", "unknown protein")
+    f.write(f"\n### Preparation step for protein: {proteinName}\n")
+
+    if protein.get("ligands"):
+        _write_ligand_prep(f, proteinName, protein["ligands"])
+
+    _write_residue_notes(f, proteinName, protein)
+    _write_solvation_box(f, proteinName, protein)
+    _write_prep_forcefield(f, proteinName, protein, logDict)
+
+
+def _section_prep(f, prepList: list, logDict: dict) -> None:
+    """Writes the Prep Step Information section."""
+    # Prep section
+    if prepList:
+        f.write("\n## Prep Step Information\n")
+        for protein in prepList:
+            _write_protein_prep(f, protein, logDict)
+
+
+def _write_step_ensemble(f, simType: str, step: dict) -> None:
+    """Writes which kind of simulation (EM, NpT, NVT, metadynamics) a step was."""
+    if simType == "EM":
+        maxIterations = step.get("maxIterations")
+        if maxIterations == -1:
+            f.write("This step was an energy minimisation run performed until convergence was reached.\n")
+        elif maxIterations is not None:
+            f.write(f"This step was an energy minimisation run limited to {maxIterations} iteration(s).\n")
+        else:
+            f.write("This step was an energy minimisation run.\n")
+    elif simType == "NPT":
+        f.write("This simulation step was performed using the isothermal-isobaric (NpT) ensemble.\n")
+    elif simType == "NVT":
+        f.write("This simulation step was performed using the canonical (NVT) ensemble.\n")
+    elif simType == "META":
+        f.write("This simulation step was a metadynamics simulation.\n")
+
+
+def _write_step_conditions(f, step: dict) -> None:
+    """Writes a step's length, reporting, temperature, pressure and timestep settings."""
+    if step.get("duration"):
+        f.write(f"The step duration was {step['duration']}.\n")
+
+    if step.get("totalSteps") is not None:
+        f.write(f"The step was recorded as running for {step['totalSteps']} total step(s).\n")
+
+    if step.get("reportInterval") is not None:
+        f.write(f"Trajectory and state information were recorded every {step['reportInterval']} step(s).\n")
+
+    if step.get("temperatureRange"):
+        temperatureRange = step["temperatureRange"]
+        if isinstance(temperatureRange, list):
+            temperatureRange = f"{temperatureRange[0]}-{temperatureRange[-1]}"
+        f.write(f"The temperature was stepped through the range {temperatureRange} K.\n")
+    elif step.get("temperature") is not None:
+        f.write(f"The simulation temperature was maintained at {step['temperature']} K.\n")
+
+    if step.get("barostat"):
+        f.write(f"A barostat was used to maintain a pressure of {step['barostat']}.\n")
+
+    timestep = _step_timestep(step)
+    if timestep:
+        f.write(f"The simulation timestep was {timestep}.\n")
+
+    if step.get("heavyProtons"):
+        f.write(
+            f"Heavy protons were used, with hydrogen masses set to 4.03036 amu [Ref. {cite('heavyProtons')}].\n"
+        )
+
+
+def _write_step_restraints_and_constraints(f, step: dict) -> None:
+    """Writes the restraints and constraints applied during a step."""
+    if step.get("restraintInfo"):
+        f.write("The following restraints were applied during this step:\n")
+        for restraint in step["restraintInfo"]:
+            restraintType = restraint.get("restraintType", "unknown")
+            forceConstant = (restraint.get("parameters") or {}).get("k", "unknown")
+            targetText = get_restraint_target(restraint)
+            selectionText = selection_to_text(restraint.get("selection", {"keyword": "all"}))
+            f.write(
+                f"- {inflecter.a(restraintType).capitalize()} restraint with a force constant of "
+                f"{forceConstant} {get_force_constant_units(restraintType)}{targetText} applied to {selectionText}.\n"
+            )
+        f.write("\n")
+
+    if step.get("constraints"):
+        constraints = step["constraints"]
+        if isinstance(constraints, (list, tuple, set)):
+            constraintText = format_list([str(constraint) for constraint in constraints])
+        else:
+            constraintText = str(constraints)
+        f.write(f"The following constraints were applied during this step: {constraintText}.\n")
+
+
+def _write_step_integrator_and_nonbonded(f, step: dict) -> None:
+    """Writes a step's integrator and non-bonded interaction settings."""
+    ## energy minimisation steps have no integrator or non-bonded settings in the log
+    if step.get("integrator"):
+        integratorText = inflecter.a(str(step["integrator"]))
+        f.write(f"{integratorText[0].upper()}{integratorText[1:]} was used with a friction coefficient of {step.get('friction', 'unknown')}.\n")
+
+    nonbondedMethod = step.get("nonbondedMethod")
+    cutoff = step.get("nonbondedCutoff")
+    if nonbondedMethod is None:
+        pass
+    elif nonbondedMethod == "PME":
+        f.write(
+            f"Long-range Coulombic interactions were modelled using the Particle-Mesh Ewald (PME) method "
+            f"[Ref. {cite('pme')}]. "
+        )
+    else:
+        f.write(f"Long-range Coulombic interactions were modelled using the {nonbondedMethod} method. ")
+    if cutoff is not None:
+        f.write(f"A non-bonded cutoff of {_format_scalar(cutoff, ' nm')} was used. ")
+    f.write("\n")
+
+
+def _write_step_biases(f, step: dict) -> None:
+    """Writes the metadynamics biases applied during a step."""
+    f.write("\nThe following biases were applied during this step:\n")
+    for bias in step["biases"]:
+        biasVar = str(bias.get("biasVar") or "unknown bias")
+        maxValue = bias.get("maxValue", "unknown")
+        minValue = bias.get("minValue", "unknown")
+        biasWidth = bias.get("biasWidth", "unknown")
+        biasSelection = bias.get("selection", {"keyword": "all"})
+        energyFunction = bias.get("energyFunction", bias.get("energy", "unknown"))
+        periodicity = bias.get("periodic", bias.get("periodicity", bias.get("pperiodicity", False)))
+        unit = bias_unit(bias)
+
+        f.write(
+            f"- {biasVar} bias variable with a maximum value of {maxValue} {unit} and a minimum value of {minValue} {unit}. "
+            f"Gaussians with a width parameter of {biasWidth} {unit} were used to perturb the bias variable. "
+            f"This bias variable was applied to {selection_to_text(biasSelection)}. "
+            f"The energy function used for this bias variable was {energyFunction}."
+        )
+        if periodicity:
+            f.write(" This bias variable was treated as periodic.")
+        f.write("\n")
+    if step.get("height") is not None or step.get("biasFactor") is not None or step.get("frequency") is not None:
+        f.write(
+            f"Each bias was applied with a height parameter of {step.get('height', 'unknown')}, "
+            f"a biasFactor parameter of {step.get('biasFactor', 'unknown')}, and a frequency parameter of {step.get('frequency', 'unknown')}.\n"
+        )
+    if step.get("saveFrequency") is not None:
+        f.write(f"Biases were saved every {step['saveFrequency']} step(s).\n")
+    f.write("\n")
+
+
+def _write_simulation_step(f, step: dict, stepIndex: int) -> str:
+    """Writes the subsection for one simulation step and returns its simulation type."""
+    stepName = step.get("stepName", f"step_{stepIndex + 1}")
+    simType = _normalise_sim_type(step)
+
+    f.write(f"\n### Simulation step: {stepName}\n")
+
+    _write_step_ensemble(f, simType, step)
+    _write_step_conditions(f, step)
+    _write_step_restraints_and_constraints(f, step)
+    _write_step_integrator_and_nonbonded(f, step)
+
+    if step.get("biases"):
+        _write_step_biases(f, step)
+    return simType
+
+
+def _write_global_simulation_summary(f, simTypes: list) -> None:
+    """Writes the Global Simulation Summary, based on all simulation steps."""
+    # global simulation summary based on all steps
+    f.write("\n## Global Simulation Summary\n")
+    f.write("All simulations were performed using the OpenMM simulation toolkit [Ref. ")
+    f.write(f"{cite('openmm')}]. ")
+    if any(st in simTypes for st in ["NVT", "NPT"]):
+        f.write(
+            f"Constant-temperature simulations used the Langevin Middle Integrator [Ref. {cite('langevinMiddleIntegrator')}]. "
+        )
+    if "NPT" in simTypes:
+        f.write("Pressure control was maintained using a barostat in NpT simulations. ")
+    f.write(
+        f"Constraints on bonds involving hydrogen atoms were handled using SHAKE [Ref. {cite('shake')}], "
+        f"and water geometry was constrained using SETTLE [Ref. {cite('settle')}].\n"
+    )
+
+
+def _section_simulation(f, simList: list) -> None:
+    """Writes the Simulation Step Information and Global Simulation Summary sections."""
+    # Simulation section
+    if simList:
+        f.write("\n## Simulation Step Information\n")
+        f.write(
+            "The following simulation steps were performed on all prepared systems, "
+            "with the exact settings recorded below.\n"
+        )
+        f.write(f"A total of {len(simList)} simulation step(s) were recorded in the methods log.\n\n")
+
+        simTypes = []
+        for stepIndex, step in enumerate(simList):
+            simType = _write_simulation_step(f, step, stepIndex)
+            if simType:
+                simTypes.append(simType)
+
+        _write_global_simulation_summary(f, simTypes)
+
+
+def _section_analysis(f, analysisList: list) -> None:
+    """Writes the Analysis Step Information section."""
+    if analysisList:
+        f.write("\n## Analysis Step Information\n")
+        f.write(
+            "The following analysis steps were performed on the simulation trajectories, "
+            "with the exact settings recorded below.\n"
+        )
+        f.write(f"A total of {len(analysisList)} analysis step(s) were recorded in the methods log.\n\n")
+        for analysisIndex, step in enumerate(analysisList):
+            analysisName = step.get("analysisStep", f"analysis_step_{analysisIndex + 1}")
+            analysedSteps = step.get("stepNames") or step.get("stepName") or "N/A"
+            if isinstance(analysedSteps, list):
+                analysedSteps = format_list([str(analysedStep) for analysedStep in analysedSteps])
+            f.write(f"\n### Analysis step: {analysisName}\n")
+            f.write(f"{analysisName} analysis was performed for the following steps: {analysedSteps}.\n")
+            if analysisName == "clustering":
+                clusterSelections = [
+                    selection_to_text(clusterBy["selection"]) if isinstance(clusterBy, dict) and "selection" in clusterBy else str(clusterBy)
+                    for clusterBy in (step.get("clusterBy") or [])
+                ]
+                f.write(
+                    f"The protein structures were clustered using the {step.get('clusterMethod', 'unknown')} method "
+                    f"on {format_list(clusterSelections)}.\n"
+                )
+                if step.get("nClusters") not in (None, -1):
+                    f.write(f"A total of {step['nClusters']} clusters were generated.\n")
+                elif step.get("nClusters") == -1:
+                    f.write("The number of clusters (between 2 and 24) was chosen automatically as the one giving the highest silhouette score.\n")
+                if step.get("removeAtoms"):
+                    removeAtomsText = [
+                        selection_to_text(removeAtoms["selection"]) if isinstance(removeAtoms, dict) and "selection" in removeAtoms else str(removeAtoms)
+                        for removeAtoms in step["removeAtoms"]
+                    ] if isinstance(step["removeAtoms"], list) else [str(step["removeAtoms"])]
+                    f.write(f"After clustering, {format_list(removeAtomsText)} were removed from the output cluster PDB files (these atoms were still included in the clustering).\n")
+
+            if analysisName == "vitals":
+                f.write(f"The following simulation vitals were computed through the simulation steps: {format_list([str(prop) for prop in step.get('convergedProperties', [])])}.\n")
+                f.write("The vitals were recorded to check if the simulation converged properly by checking if the vitals sign plateaus.\n")
+
+            if analysisName == "RMSD":
+                f.write(f"RMSD to both the initial and the average structure was computed for the selected atoms {step.get('selectionRMSD', 'unknown')}.\n")
+                f.write(f"RMSF was also computed for the selected atoms {step.get('selectionRMSF', 'unknown')} using every {step.get('stride', 'unknown')} trajectory frame(s).\n")
+                f.write(f"The RMSD and RMSF were computed using the MDAnalysis package [Ref. {cite('MDAnalysis')}].\n")
+
+            if analysisName == "CCS":
+                f.write(f"The collision cross-section (CCS) was computed every {step.get('stride', 'unknown')} trajectory frame(s) using the Shadow Screen method. ")
+                f.write(f"{step.get('gas', 'An unknown gas')} was used as the buffer gas. ")
+                if str(step.get("model")).upper() == "AA":
+                    f.write("An all-atom model was used to compute the CCS. ")
+                elif str(step.get("model")).upper() in ("CG", "CA"):
+                    f.write("A coarse-grained model was used to compute the CCS. ")
+                if step.get("rotations") is not None:
+                    f.write(f"Each CCS used {step['rotations']} projection directions on a {step.get('resolution', 'unknown')} Å grid. ")
+                if step.get("correction"):
+                    f.write(f"{step['correction']}\n")
+                else:
+                    f.write("\n")
+
+
+def write_log_to_methods_file():
     """
     Writes the contents of the methods log file to the methods file.
 
     Args:
-        outDir: (FilePath) Output directory containing the methods log file
-        methodsFile: (FilePath) Path to the methods file
+        outDir (FilePath): Output directory (not used; the methods log and methods.md paths come from the active methods log)
 
     Returns:
         None
   """
-    logFilePath = p.join(config.YAML_FILE)
+    logFilePath = _get_methods_log_path()
+    if logFilePath is None:
+        raise RuntimeError("No methods log found: create_methods_log was never called for this run")
     methodsFilePath = p.join(logFilePath.removesuffix("methods_log.yaml"), "methods.md")
     logDict: dict = _load_methods_log(logFilePath)
 
-    def _format_disulphides(disulphides: list) -> str:
-        return format_list([f"{pair[0]}-{pair[1]}" for pair in disulphides]) if disulphides else "none"
+    f = io.StringIO()
+    _write_methods_header(f)
 
-    def _normalise_sim_type(step: dict) -> str:
-        return (step.get("simulationType") or step.get("type") or "").upper()
+    prepList = logDict.get("prep") or []
+    simList = logDict.get("simulation") or []
+    analysisList = logDict.get("analysis") or []
+    hardwareInfo: dict = logDict.get("hardwareInfo", {})
+    parallelCPU = hardwareInfo.get("parallelCPU", 0) or 0
+    subprocessCPU = hardwareInfo.get("subprocessCpus", hardwareInfo.get("subprocessCores", 0)) or 0
+    nCpus = parallelCPU * subprocessCPU
 
-    def _step_timestep(step: dict):
-        return step.get("timestep") or step.get("timeStep")
+    f.write("\n### Quick Methods\n\n")
+    _run_methods_section(f, "Quick Methods", lambda: f.write(_quick_methods_text(logDict)))
+    _run_methods_section(f, "Run Overview", lambda: _section_overview(f, prepList, simList))
+    _run_methods_section(f, "Hardware Information",
+                         lambda: _section_hardware(f, hardwareInfo, parallelCPU, subprocessCPU, nCpus))
+    _run_methods_section(f, "Prep Step Information", lambda: _section_prep(f, prepList, logDict))
+    _run_methods_section(f, "Simulation Step Information", lambda: _section_simulation(f, simList))
+    _run_methods_section(f, "Analysis Step Information", lambda: _section_analysis(f, analysisList))
+    _run_methods_section(f, "Decisions", lambda: _write_decisions_section(f, logDict))
+    _run_methods_section(f, "Software Versions", lambda: _write_software_section(f, logDict))
 
-    def _format_scalar(value, unit_suffix: str = "") -> str:
-        if value is None:
-            return "unknown"
-        if isinstance(value, (int, float)):
-            return f"{value}{unit_suffix}"
-        return str(value)
+    # Closing note
+    f.write("\n## Notes\n")
+    f.write(
+        "This file was generated from the structured methods log and may be edited manually to match the final manuscript style.\n"
+    )
 
-    def _format_gpu_details(hardwareInfo: dict) -> str:
-        gpuNames = hardwareInfo.get("gpuNames") or []
-        gpuMemory = hardwareInfo.get("gpuMemoryTotalMiB") or []
-        if not gpuNames:
-            return "No GPU acceleration was detected or used."
-
-        formattedGpus = []
-        for index, gpuName in enumerate(gpuNames):
-            if index < len(gpuMemory) and gpuMemory[index] is not None:
-                formattedGpus.append(f"{gpuName} ({gpuMemory[index]} MiB total memory)")
-            else:
-                formattedGpus.append(str(gpuName))
-
-        if len(formattedGpus) == 1:
-            return f"A single GPU was visible to the job: {formattedGpus[0]}."
-        return f"The visible GPUs were: {format_list(formattedGpus)}."
-
-    with open(methodsFilePath, "w", encoding="utf-8") as f:
-        f.write("## Molecular Dynamics Protocol\n\n")
-        f.write(f"**This methods section was automatically generated by drMD [Ref. {cite('drMD')}].**\n")
-        f.write("This document contains all the information needed to recreate your simulations.\n")
-        f.write("Feel free to use this as the basis for your methods section in your papers, thesis, etc.\n")
-
-        prepList = logDict.get("prep") or []
-        simList = logDict.get("simulation") or []
-        analysisList = logDict.get("analysis") or []
-        hardwareInfo: dict = logDict.get("hardwareInfo", {})
-        parallelCPU = hardwareInfo.get("parallelCPU", 0) or 0
-        subprocessCPU = hardwareInfo.get("subprocessCpus", hardwareInfo.get("subprocessCores", 0)) or 0
-        nCpus = parallelCPU * subprocessCPU
-
-        f.write("### Run Overview\n\n")
-        f.write(
-            f"This methods file summarizes {len(prepList)} prepared system(s) and {len(simList)} simulation step(s) "
-            f"recorded by drMD.\n"
-        )
-
-        # Hardware Information
-        f.write("### Hardware Information\n\n")
-        f.write(
-            f"Computations were executed on the {hardwareInfo.get('platform', 'unknown')} platform using "
-            f"{parallelCPU} parallel process(es) with {subprocessCPU} CPU(s) per process. "
-            f"This corresponds to approximately {nCpus} CPU(s) in total. "
-            f"The run was executed on {hardwareInfo.get('hostname', 'an unknown host')} with Python "
-            f"{hardwareInfo.get('pythonVersion', sys.version.split()[0])} on {hardwareInfo.get('operatingSystem', 'an unknown operating system')}. "
-        )
-        f.write(_format_gpu_details(hardwareInfo) + " ")
-        f.write("\n")
-
-        # Prep section
-        if prepList:
-            f.write("\n## Prep Step Information\n")
-            for protein in prepList:
-                proteinName = protein.get("proteinName", "unknown protein")
-                f.write(f"\n### Preparation step for protein: {proteinName}\n")
-
-                if protein.get("ligands"):
-                    ligandNames = [ligand.get("ligandName", "unknown ligand") for ligand in protein["ligands"]]
-                    f.write(f"{proteinName} was prepared with {len(ligandNames)} ligand(s): {format_list(ligandNames)}.\n")
-                    for ligand in protein["ligands"]:
-                        ligandName = ligand.get("ligandName", "unknown ligand")
-                        ligandParts = []
-                        if ligand.get("protons"):
-                            ligandParts.append(
-                                f"was protonated using OpenBabel [Ref. {cite('obabel')}] and any added hydrogens were renamed to preserve AMBER compatibility"
-                            )
-                        else:
-                            ligandParts.append("was used in its supplied protonation state")
-
-                        charge = ligand.get("charge")
-                        if charge is not None and not ligand.get("mol2"):
-                            ligandParts.append(
-                                f"was assigned a target charge of {charge} and parameterised with antechamber [Ref. {cite('antechamber')}]"
-                            )
-                            ligandParts.append(f"parameter completion used parmchk2 [Ref. {cite('parmchk')}]")
-                        elif ligand.get("mol2"):
-                            mol2Name = p.basename(str(ligand.get("mol2")))
-                            ligandParts.append(f"used a mol2 file ({mol2Name}) for charges and atom types")
-
-                        if ligand.get("frcmod"):
-                            frcmodName = p.basename(str(ligand.get("frcmod")))
-                            ligandParts.append(f"used a frcmod file ({frcmodName}) for final parameters")
-
-                        if ligand.get("lib"):
-                            libName = p.basename(str(ligand.get("lib")))
-                            ligandParts.append(f"also loaded a library file ({libName})")
-
-                        f.write(f"{ligandName} {'; '.join(ligandParts)}.\n")
-
-                    f.write(
-                        f"Ligand parameterisation was recorded for {format_list(ligandNames)} and stored the charge, protonation, and parameter file metadata.\n"
-                    )
-
-                if protein.get("charge") is not None or protein.get("chargeMethod"):
-                    f.write(
-                        f"The system was assigned an overall charge of {protein.get('charge', 'unknown')} "
-                        f"using the {protein.get('chargeMethod', 'unknown')} method.\n"
-                    )
-
-                if protein.get("nonCanonicalResidueNames"):
-                    f.write(
-                        f"{proteinName} was prepared with the following non-canonical residues: "
-                        f"{format_list(protein['nonCanonicalResidueNames'])}.\n"
-                    )
-
-                if protein.get("nonCanonicalResidueData"):
-                    f.write("Non-canonical residue parameter data were supplied for the following residues:\n")
-                    for residueName, residueData in protein["nonCanonicalResidueData"].items():
-                        residueParts = []
-                        if residueData.get("mol2"):
-                            residueParts.append(f"mol2: {residueData['mol2']}")
-                        if residueData.get("frcmod"):
-                            residueParts.append(f"frcmod: {residueData['frcmod']}")
-                        if residueData.get("lib"):
-                            residueParts.append(f"lib: {residueData['lib']}")
-                        f.write(f"- {residueName} ({format_list(residueParts)})\n")
-                    f.write("\n")
-
-                if protein.get("protonation") is not False and protein.get("protonation") is not None:
-                    f.write(
-                        f"{proteinName} was protonated using PDB2PQR [Ref. {cite('pdb2pqr')}] and Propka "
-                        f"[Ref. {cite('propka')}], at a pH of {protein['protonation']}.\n"
-                    )
-
-                if protein.get("disulphides"):
-                    f.write(
-                        f"{proteinName} was prepared with the following disulphide bonds: "
-                        f"{_format_disulphides(protein['disulphides'])}.\n"
-                    )
-
-                boxGeometry = protein.get("boxGeometry") or protein.get("solventGeometry") or "unknown"
-                boxSize = protein.get("boxSize") or protein.get("padding") or "unknown"
-                f.write(
-                    f"{proteinName} was solvated in a {boxGeometry} box, with a padding of {_format_scalar(boxSize, ' Å')} "
-                    f"between the protein and the box walls.\n"
-                )
-
-                ionCounts = protein.get("counterIons") or protein.get("ionCounts") or {}
-                sodiumIons = ionCounts.get("cations", 0)
-                chlorideIons = ionCounts.get("anions", 0)
-                f.write(
-                    f"Counter-ions were added to neutralise the system, with {sodiumIons} sodium ions and "
-                    f"{chlorideIons} chloride ions added.\n"
-                )
-
-                forcefield = protein.get("forcefield") or protein.get("forceFields") or {}
-                proteinFF = forcefield.get("protein", "unknown")
-                waterFF = forcefield.get("water", "unknown")
-                ion1 = forcefield.get("ion1", "unknown")
-                ion2 = forcefield.get("ion2", "unknown")
-                generalFF = forcefield.get("general")
-                f.write(
-                    f"The system was parameterised using the AMBER {proteinFF} forcefield [Ref. {cite(proteinFF)}] "
-                    f"and the {waterFF} water model [Ref. {cite(waterFF)}]. "
-                    f"Ion parameters were taken from {ion1} and {ion2} for the cation and anion species, respectively [Ref. {cite('ionParams')}]. "
-                )
-                if generalFF:
-                    f.write(f"General ligand parameters were sourced from {generalFF}. ")
-                f.write(f"All parameters were prepared using tleap from the Ambertools package [Ref. {cite('ambertools')}].\n")
-
-                if protein.get("alteredDihedrals", 0) > 0:
-                    f.write(
-                        f"{proteinName} was prepared with {protein['alteredDihedrals']} altered dihedral angle(s) "
-                        f"to correct zero-degree torsions using pmd as part of the Ambertools package [Ref. {cite('ambertools')}].\n"
-                    )
-
-        # Simulation section
-        if simList:
-            f.write("\n## Simulation Step Information\n")
-            f.write(
-                "The following simulation steps were performed on all prepared systems, "
-                "with the exact settings recorded below.\n"
-            )
-            f.write(f"A total of {len(simList)} simulation step(s) were recorded in the methods log.\n\n")
-
-            simTypes = []
-            for stepIndex, step in enumerate(simList):
-                stepName = step.get("stepName", f"step_{stepIndex + 1}")
-                simType = _normalise_sim_type(step)
-                if simType:
-                    simTypes.append(simType)
-
-                f.write(f"\n### Simulation step: {stepName}\n")
-
-                if simType == "EM":
-                    maxIterations = step.get("maxIterations")
-                    if maxIterations == -1:
-                        f.write("This step was an energy minimisation run performed until convergence was reached.\n")
-                    elif maxIterations is not None:
-                        f.write(f"This step was an energy minimisation run limited to {maxIterations} iteration(s).\n")
-                    else:
-                        f.write("This step was an energy minimisation run.\n")
-                elif simType == "NPT":
-                    f.write("This simulation step was performed using the isothermal-isobaric (NpT) ensemble.\n")
-                elif simType == "NVT":
-                    f.write("This simulation step was performed using the canonical (NVT) ensemble.\n")
-                elif simType == "META":
-                    f.write("This simulation step was a metadynamics simulation.\n")
-
-                if step.get("duration"):
-                    f.write(f"The step duration was {step['duration']}.\n")
-
-                if step.get("totalSteps") is not None:
-                    f.write(f"The step was recorded as running for {step['totalSteps']} total step(s).\n")
-
-                if step.get("reportInterval") is not None:
-                    f.write(f"Trajectory and state information were recorded every {step['reportInterval']} step(s).\n")
-
-                if step.get("temperatureRange"):
-                    temperatureRange = step["temperatureRange"]
-                    if isinstance(temperatureRange, list):
-                        temperatureRange = f"{temperatureRange[0]}-{temperatureRange[-1]}"
-                    f.write(f"The temperature was stepped through the range {temperatureRange} K.\n")
-                elif step.get("temperature") is not None:
-                    f.write(f"The simulation temperature was maintained at {step['temperature']} K.\n")
-
-                if step.get("barostat"):
-                    f.write(f"A barostat was used to maintain a pressure of {step['barostat']}.\n")
-
-                timestep = _step_timestep(step)
-                if timestep:
-                    f.write(f"The simulation timestep was {timestep}.\n")
-
-                if step.get("heavyProtons"):
-                    f.write(
-                        f"Heavy protons were used, with hydrogen masses set to 4.03036 amu [Ref. {cite('heavyProtons')}].\n"
-                    )
-
-                if step.get("restraintInfo"):
-                    f.write("The following restraints were applied during this step:\n")
-                    for restraint in step["restraintInfo"]:
-                        restraintType = restraint.get("restraintType", "unknown")
-                        forceConstant = restraint.get("parameters", {}).get("k", "unknown")
-                        targetText = get_restraint_target(restraint)
-                        selectionText = selection_to_text(restraint.get("selection", {"keyword": "all"}))
-                        f.write(
-                            f"- {inflecter.a(restraintType).capitalize()} restraint with a force constant of "
-                            f"{forceConstant} {get_force_constant_units(restraintType)}{targetText} applied to {selectionText}.\n"
-                        )
-                    f.write("\n")
-
-                if step.get("constraints"):
-                    constraints = step["constraints"]
-                    if isinstance(constraints, (list, tuple, set)):
-                        constraintText = format_list([str(constraint) for constraint in constraints])
-                    else:
-                        constraintText = str(constraints)
-                    f.write(f"The following constraints were applied during this step: {constraintText}.\n")
-
-                integrator = step.get("integrator", "unknown integrator")
-                friction = step.get("friction", "unknown")
-                integratorText = inflecter.a(integrator)
-                f.write(f"{integratorText[0].upper()}{integratorText[1:]} was used with a friction coefficient of {friction}.\n")
-
-                nonbondedMethod = step.get("nonbondedMethod", "unknown")
-                cutoff = step.get("nonbondedCutoff")
-                if nonbondedMethod == "PME":
-                    f.write(
-                        f"Long-range Coulombic interactions were modelled using the Particle-Mesh Ewald (PME) method "
-                        f"[Ref. {cite('pme')}]. "
-                    )
-                else:
-                    f.write(f"Long-range Coulombic interactions were modelled using the {nonbondedMethod} method. ")
-                if cutoff is not None:
-                    f.write(f"A non-bonded cutoff of {_format_scalar(cutoff, ' nm')} was used. ")
-                f.write("\n")
-
-                if step.get("biases"):
-                    f.write("\nThe following biases were applied during this step:\n")
-                    for bias in step["biases"]:
-                        biasVar = bias.get("biasVar", "unknown bias")
-                        maxValue = bias.get("maxValue", "unknown")
-                        minValue = bias.get("minValue", "unknown")
-                        biasWidth = bias.get("biasWidth", "unknown")
-                        biasSelection = bias.get("selection", {"keyword": "all"})
-                        energyFunction = bias.get("energyFunction", bias.get("energy", "unknown"))
-                        periodicity = bias.get("periodic", bias.get("periodicity", bias.get("pperiodicity", False)))
-                        unit = ""
-                        if biasVar.upper() in ["RMSD", "DISTANCE"]:
-                            unit = "Å"
-                        elif biasVar.upper() in ["ANGLE", "TORSION"]:
-                            unit = "°"
-
-                        f.write(
-                            f"- {biasVar} bias variable with a maximum value of {maxValue} {unit} and a minimum value of {minValue} {unit}. "
-                            f"Gaussians with a width parameter of {biasWidth} {unit} were used to perturb the bias variable. "
-                            f"This bias variable was applied to {selection_to_text(biasSelection)}. "
-                            f"The energy function used for this bias variable was {energyFunction}."
-                        )
-                        if periodicity:
-                            f.write(" This bias variable was treated as periodic.")
-                        f.write("\n")
-                    if step.get("height") is not None or step.get("biasFactor") is not None or step.get("frequency") is not None:
-                        f.write(
-                            f"Each bias was applied with a height parameter of {step.get('height', 'unknown')}, "
-                            f"a biasFactor parameter of {step.get('biasFactor', 'unknown')}, and a frequency parameter of {step.get('frequency', 'unknown')}.\n"
-                        )
-                    if step.get("saveFrequency") is not None:
-                        f.write(f"Biases were saved every {step['saveFrequency']} step(s).\n")
-                    f.write("\n")
-
-            # global simulation summary based on all steps
-            f.write("\n## Global Simulation Summary\n")
-            f.write("All simulations were performed using the OpenMM simulation toolkit [Ref. ")
-            f.write(f"{cite('openmm')}]. ")
-            if any(st in simTypes for st in ["NVT", "NPT"]):
-                f.write(
-                    f"Constant-temperature simulations used the Langevin Middle Integrator [Ref. {cite('langevinMiddleIntegrator')}]. "
-                )
-            if "NPT" in simTypes:
-                f.write("Pressure control was maintained using a barostat in NpT simulations. ")
-            f.write(
-                f"Constraints on bonds involving hydrogen atoms were handled using SHAKE [Ref. {cite('shake')}], "
-                f"and water geometry was constrained using SETTLE [Ref. {cite('settle')}].\n"
-            )
-        if analysisList:
-            f.write("\n## Analysis Step Information\n")
-            f.write(
-                "The following analysis steps were performed on the simulation trajectories, "
-                "with the exact settings recorded below.\n"
-            )
-            f.write(f"A total of {len(analysisList)} analysis step(s) were recorded in the methods log.\n\n")
-            for analysisIndex, step in enumerate(analysisList):
-                analysisName = step.get("analysisStep", f"analysis_step_{analysisIndex + 1}")
-                analysedSteps = step.get("stepNames") or step.get("stepName") or "N/A"
-                if isinstance(analysedSteps, list):
-                    analysedSteps = format_list([str(analysedStep) for analysedStep in analysedSteps])
-                f.write(f"\n### Analysis step: {analysisName}\n")
-                f.write(f"{analysisName} analysis was performed for the following steps: {analysedSteps}.\n")
-                if analysisName == "clustering":
-                    clusterSelections = [
-                        selection_to_text(clusterBy["selection"]) if isinstance(clusterBy, dict) and "selection" in clusterBy else str(clusterBy)
-                        for clusterBy in (step.get("clusterBy") or [])
-                    ]
-                    f.write(
-                        f"The protein structures were clustered using the {step.get('clusterMethod', 'unknown')} method "
-                        f"on {format_list(clusterSelections)}.\n"
-                    )
-                    if step.get("nClusters") not in (None, -1):
-                        f.write(f"A total of {step['nClusters']} clusters were generated.\n")
-                    elif step.get("nClusters") == -1:
-                        f.write(f"Clustering was performed until convergence was reached.\n")
-                    if step.get("removeAtoms"):
-                        f.write(f"The following atoms were removed from the analysis: {step['removeAtoms']}.\n")
-                
-                if analysisName == "vitals":
-                    f.write(f"The following simulation vitals were computed through the simulation steps: {format_list([str(prop) for prop in step.get('convergedProperties', [])])}.\n")
-                    f.write(f"The vitals were recorded to check if the simulation converged properly by checking if the vitals sign plateaus.\n")
-                
-                if analysisName == "RMSD":
-                    f.write(f"RMSD of both the initial and midoid structures were computed for the selected atoms {step.get('selectionRMSD', 'unknown')}.\n")
-                    f.write(f"RMSF was also computed for the selected atoms {step.get('selectionRMSF', 'unknown')} for every {step.get('stride', 'unknown')} steps.\n")
-                    f.write(f"The RMSD and RMSF were computed using the MDAnalysis package [Ref. {cite('MDAnalysis')}].\n")
-                
-                if analysisName == "CCS":
-                    f.write(f"The collision cross-section (CCS) was computed every {step.get('stride', 'unknown')} trajectory frame(s) using the Shadow Screen method. ")
-                    f.write(f"{step.get('gas', 'An unknown gas')} was used as the buffer gas. ")
-                    if str(step.get("model")).upper() == "AA":
-                        f.write("An all-atom model was used to compute the CCS. ")
-                    elif str(step.get("model")).upper() in ("CG", "CA"):
-                        f.write("A coarse-grained model was used to compute the CCS. ")
-                    f.write("To correct for concavity, the CCS was multiplied by a correction factor, calculated by the ratio of the solvent-accessible surface area to the convex hull area.\n")
-
-
-        # Closing note
-        f.write("\n## Notes\n")
-        f.write(
-            "This file was generated from the structured methods log and may be edited manually to match the final manuscript style.\n"
-        )
+    ## always write whatever was produced
+    with open(methodsFilePath, "w", encoding="utf-8") as methodsFile:
+        methodsFile.write(f.getvalue())
+    drLogger.log_info(f"Methods section written to {methodsFilePath}", True)
+    return methodsFilePath
 
 ##########################################################################################
 ## FOR TESTING
