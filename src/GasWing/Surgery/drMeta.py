@@ -747,8 +747,8 @@ def gen_coordination_bias_variable(bias: dict, atomCoords: list, atomIndexes: li
 ########################################################################################################
 ## The single ShadowScreen binary lives in ExaminationRoom and is run through drCollision.run_shadowscreen
 ########################################################################################################
-def calculate_ccs_shadowscreen(pdbFile: str, probe: str = "N2", rotations: int = 750,
-                                resolution: float = 0.5, representation: str = "AA") -> float:
+def calculate_ccs_shadowscreen(pdbFile: str, probe: str = "N2", rotations: int = 200,
+                                resolution: float = 1, representation: str = "AA") -> float:
     """
     Calculate the CCS of a PDB file with ShadowScreen, as in drCollision.main
     (without writing the frame images).
@@ -986,8 +986,8 @@ class CCSSteering:
         self.offset: float = float(ccsInfo.get("gaussianOffset", 1.0))
         self.gas: str = str(ccsInfo.get("gas", "N2"))
         self.model: str = str(ccsInfo.get("model", "AA"))
-        self.rotations: int = int(ccsInfo.get("rotations", 1000))
-        self.resolution: float = float(ccsInfo.get("resolution", 0.5))
+        self.rotations: int = int(ccsInfo.get("rotations", 200))
+        self.resolution: float = float(ccsInfo.get("resolution", 1.0))
         self.direction: int = 0
         self.ccs: float = float("nan")
         self.nAtLimit: int = 0
